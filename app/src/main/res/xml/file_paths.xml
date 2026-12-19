@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- the kept update download (4.0.7: in the app's files, kept until installed) -->
+    <files-path name="updates" path="updates/" />
+    <!-- (the place of the downloads before 4.0.7; emptied on start) -->
+    <cache-path name="updates_old" path="updates/" />
+</paths>

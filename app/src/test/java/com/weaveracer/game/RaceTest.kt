@@ -1,0 +1,130 @@
+/*
+ * Weave Racer - RaceTest.kt
+ * The Race mode (sim/Race.kt): the course is closed and smooth, its corridor is clear of trunks, a bot driving it in the real forest
+ * finishes the race on every level, a pad boosts, a trunk ahead is a crash that costs speed, and the clock formats.
+ */
+package com.weaveracer.game
+
+import com.weaveracer.game.sim.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.floor
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.sin
+import kotlin.math.cos
+
+class RaceTest {
+    /** The forest as the engine keeps it in the Race mode: the window round the pod, the corridor cleared (GameEngine.rebuildWorldIfNeeded). */
+    private class Forest(val s: Simulation) {
+        var kx = Int.MIN_VALUE; var kz = Int.MIN_VALUE
+        fun update() {
+            val cx = floor(s.x / (CELL * 3)).toInt() * 3; val cz = floor(s.z / (CELL * 3)).toInt() * 3
+            if (cx == kx && cz == kz) return
+            kx = cx; kz = cz
+            s.trees = treesAround(cx, cz, levelOf(s.difficulty).treeGap).filter { raceKeeps(it) }
+        }
+    }
+
+    private fun race(d: Difficulty): Simulation {
+        val s = Simulation(); s.reset(d, GameMode.RACE, Phase.MENU); beginRun(s)
+        return s
+    }
+
+    @Test fun theCourseIsClosedAndSmooth() {
+        val n = RaceTrack.size
+        assertTrue("length ${RaceTrack.length}", RaceTrack.length in 1400.0..2400.0)
+        assertTrue(hypot(RaceTrack.xs[0] - RaceTrack.xs[n - 1], RaceTrack.zs[0] - RaceTrack.zs[n - 1]) < 3.0)
+        val tight = RaceTrack.tightestRadius()
+        assertTrue("the tightest corner is $tight m", tight in 35.0..140.0)
+        // the nearest sample and the distance agree with a search over all of them
+        for (k in 0 until 200) {
+            val x = sin(k * 1.7) * 330; val z = cos(k * 2.3) * 330
+            var bd = Double.MAX_VALUE
+            for (i in 0 until n) bd = minOf(bd, hypot(RaceTrack.xs[i] - x, RaceTrack.zs[i] - z))
+            val i = RaceTrack.nearest(x, z)
+            assertEquals(bd, hypot(RaceTrack.xs[i] - x, RaceTrack.zs[i] - z), 1e-9)
+            if (bd < 30) assertEquals(bd, RaceTrack.distance(x, z), 1e-9)
+        }
+    }
+
+    @Test fun theCorridorIsClearOfTrunks() {
+        var checked = 0
+        for (i in 0 until RaceTrack.size step 40) {
+            val cx = floor(RaceTrack.xs[i] / CELL).toInt(); val cz = floor(RaceTrack.zs[i] / CELL).toInt()
+            for (t in treesAround(cx, cz, 0.69, radius = 3).filter { raceKeeps(it) }) {
+                assertTrue(RaceTrack.distance(t.x, t.z) > RACE_HALF_WIDTH + 1.0); checked++
+            }
+        }
+        assertTrue(checked > 100)
+        // the grid puts the pod on the course, pointing along it
+        val s = race(Difficulty.NORMAL)
+        assertTrue(RaceTrack.distance(s.x, s.z) in 2.0..3.5)   // (slot 0: the front left of the grid)
+    }
+
+    @Test fun aBotFinishesTheRaceOnEveryLevel() {
+        for (d in Difficulty.values()) {
+            val s = race(d); val f = Forest(s)
+            val dt = 1.0 / 60
+            var top = 0.0; var frames = 0
+            while (s.phase != Phase.FALLEN && frames < 60 * 600) {
+                f.update()
+                stepSimulation(s, autoSteer(s), dt)
+                top = max(top, s.race.speed); frames++
+            }
+            val r = s.race
+            println("$d: ${raceClock(r.finishTime)} best lap ${raceClock(r.bestLap)} crashes ${r.crashes} top ${"%.1f".format(top)} m/s")
+            assertTrue("$d: not finished", r.finished)
+            assertEquals(RACE_LAPS, r.lap)
+            // (0.3.0: over the crests of the hills a fast pod flies and has no grip there: the simple bot touches a trunk now and then on Hard)
+            assertTrue("$d: ${r.crashes} crashes", r.crashes <= (if (d == Difficulty.HARD) 4 else 1))
+            assertTrue("$d: top $top", top > raceTop(d) * 0.95)
+            assertTrue("$d: lap ${r.bestLap}", r.bestLap > RaceTrack.length / (raceTop(d) * RACE_TURBO) && r.bestLap < RaceTrack.length / (raceTop(d) * 0.6))
+            assertEquals(Phase.FALLEN, s.phase)
+        }
+    }
+
+    @Test fun nothingMovesBeforeTheGo() {
+        val s = race(Difficulty.NORMAL); val f = Forest(s)
+        val x0 = s.x; val z0 = s.z
+        var t = 0.0
+        while (t < 1.15 + RACE_COUNTDOWN - 0.1) { f.update(); stepSimulation(s, 0.0, 1.0 / 60); t += 1.0 / 60 }
+        assertEquals(x0, s.x, 1e-9); assertEquals(z0, s.z, 1e-9); assertEquals(0.0, s.race.time, 1e-9)
+        repeat(60) { f.update(); stepSimulation(s, 0.0, 1.0 / 60) }
+        assertTrue(s.race.speed > 5.0)
+    }
+
+    @Test fun aTrunkAheadIsACrash() {
+        val s = race(Difficulty.NORMAL)
+        s.phase = Phase.RUNNING; s.race.countdown = 0.0
+        // a trunk 20 m straight ahead, the pod at 30 m/s straight at it
+        val fx = -sin(s.heading); val fz = -cos(s.heading)
+        val t = Tree(s.x + fx * 20, s.z + fz * 20, 1.0, "t")
+        s.trees = listOf(t)
+        s.race.vx = fx * 30; s.race.vz = fz * 30
+        var crashed = false
+        repeat(60) { stepSimulation(s, 0.0, 1.0 / 60); if (s.race.crashes > 0 && !crashed) { crashed = true; assertTrue("speed ${s.race.speed}", s.race.speed < 15.0) } }
+        assertTrue(crashed)
+        assertEquals(1, s.hits)
+        assertTrue(s.impact > 0 || s.race.crashes == 1)
+    }
+
+    @Test fun aPadBoosts() {
+        val s = race(Difficulty.NORMAL); val f = Forest(s)
+        s.phase = Phase.RUNNING; s.race.countdown = 0.0
+        val i = RaceTrack.indexAt(RaceTrack.pads[0] - 40)
+        s.x = RaceTrack.xs[i]; s.z = RaceTrack.zs[i]; s.heading = RaceTrack.headingAt(i); s.race.index = i
+        var boosted = false
+        repeat(240) { f.update(); stepSimulation(s, autoSteer(s), 1.0 / 60); if (s.race.turbo > 0) boosted = true }
+        assertTrue(boosted)
+        assertFalse(s.race.finished)
+    }
+
+    @Test fun theClock() {
+        assertEquals("1:05.25", raceClock(65.25))
+        assertEquals("0:09.07", raceClock(9.07))
+        assertEquals("-", raceClock(-1.0))
+    }
+}

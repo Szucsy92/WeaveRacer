@@ -1,0 +1,164 @@
+# ══════════════════════════════════════════════════════════════════════
+# app-build.yml — Weave Racer APK build and release
+# After every commit to main (or by hand): one signed APK and a GitHub release from it (the app updates itself from there).
+# Signing as in OurPlace: the game's own key, encrypted on the `signing` branch; the first run makes it once (with a password
+# too, when there is no ANDROID_KEYSTORE_PASSWORD secret) and every later run loads the same one. Do not delete the `signing`
+# branch: with a new key the app cannot update the installed one. The version is the VERSION file.
+# ══════════════════════════════════════════════════════════════════════
+name: Weave Racer build
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  stamp:
+    runs-on: ubuntu-latest
+    outputs:
+      stamp: ${{ steps.s.outputs.stamp }}
+      version: ${{ steps.s.outputs.version }}
+      code: ${{ steps.s.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: s
+        run: |
+          # versionCode = the run number (+ an offset in Settings -> Variables -> VERSION_CODE_OFFSET, if ever needed)
+          CODE=$(( ${{ github.run_number }} + ${{ vars.VERSION_CODE_OFFSET || 0 }} ))
+          echo "stamp=$(TZ=Europe/Budapest date +%Y-%m-%d_%H%M)" >> "$GITHUB_OUTPUT"
+          echo "version=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+
+  android:
+    needs: [stamp]
+    runs-on: ubuntu-latest
+    # Write access: on the first run the signing key goes to the `signing` branch, and the release is made
+    permissions:
+      contents: write
+    env:
+      BUILD_STAMP: ${{ needs.stamp.outputs.stamp }}
+      APP_VERSION_NAME: ${{ needs.stamp.outputs.version }}
+      APP_VERSION_CODE: ${{ needs.stamp.outputs.code }}
+      TURN_URLS: ${{ secrets.TURN_URLS }}
+      TURN_USERNAME: ${{ secrets.TURN_USERNAME }}
+      TURN_CREDENTIAL: ${{ secrets.TURN_CREDENTIAL }}
+      KS_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      KS_ALIAS: foggyrace   # (the alias of the key made on the signing branch: keep it, or the key there no longer opens)
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Signing key
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          KS="$RUNNER_TEMP/weaveracer.keystore"
+          ENC="$RUNNER_TEMP/release.keystore.enc"
+          HAS_BRANCH=0
+          if git ls-remote --exit-code --heads origin signing >/dev/null 2>&1; then
+            HAS_BRANCH=1
+            git fetch --depth=1 origin signing
+          fi
+          HAS_PASSFILE=0
+          if [ "$HAS_BRANCH" = 1 ] && git cat-file -e FETCH_HEAD:keystore.pass 2>/dev/null; then HAS_PASSFILE=1; fi
+
+          # The password: the ANDROID_KEYSTORE_PASSWORD secret if there is one, else keystore.pass on the signing branch.
+          # (keystore.pass can be read by whoever can read the repository: in a private repository only you.)
+          PASSFILE=""
+          if [ -z "${KS_PASSWORD:-}" ]; then
+            if [ "$HAS_PASSFILE" = 1 ]; then
+              KS_PASSWORD="$(git show FETCH_HEAD:keystore.pass)"
+              echo "The key's password comes from the signing branch (keystore.pass)."
+            elif [ "$HAS_BRANCH" = 1 ]; then
+              echo "::error::There is a key on the signing branch but no password for it (no secret, no keystore.pass)."
+              exit 1
+            else
+              KS_PASSWORD="$(openssl rand -hex 24)"
+              PASSFILE="$KS_PASSWORD"
+            fi
+            echo "::add-mask::$KS_PASSWORD"
+          fi
+          if [ "${#KS_PASSWORD}" -lt 12 ]; then
+            echo "::error::ANDROID_KEYSTORE_PASSWORD is too short (at least 12 characters)."
+            exit 1
+          fi
+          export KS_PASSWORD
+          if [ "$HAS_BRANCH" = 1 ]; then
+            git show FETCH_HEAD:release.keystore.enc > "$ENC"
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:KS_PASSWORD -in "$ENC" -out "$KS" \
+              || { echo "::error::The key cannot be decrypted (not the password it was made with)."; exit 1; }
+            echo "The Weave Racer key was loaded."
+          else
+            keytool -genkeypair -keystore "$KS" -storetype PKCS12 -alias "$KS_ALIAS" \
+              -keyalg RSA -keysize 2048 -validity 36500 \
+              -storepass:env KS_PASSWORD -keypass:env KS_PASSWORD \
+              -dname "CN=Weave Racer, O=Szucsy92, C=HU"
+            openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:KS_PASSWORD -in "$KS" -out "$ENC"
+            d="$(mktemp -d)"
+            cp "$ENC" "$d/release.keystore.enc"
+            if [ -n "$PASSFILE" ]; then printf '%s' "$PASSFILE" > "$d/keystore.pass"; fi
+            (
+              cd "$d"
+              git init -q -b signing
+              git config user.name "github-actions"
+              git config user.email "github-actions@users.noreply.github.com"
+              git add release.keystore.enc
+              if [ -n "$PASSFILE" ]; then git add keystore.pass; fi
+              git commit -q -m "Weave Racer signing key (encrypted, made once)"
+              git push -q "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" signing
+            )
+            echo "::notice::A new Weave Racer signing key is on the signing branch."
+          fi
+          echo "KS_FILE=$KS" >> "$GITHUB_ENV"
+          echo "KS_PASSWORD=$KS_PASSWORD" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "21" }
+
+      - name: Gradle cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.gradle/wrapper/dists
+          key: gradle-dist-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
+
+      - name: Android APK
+        run: |
+          chmod +x ./gradlew
+          mkdir -p out
+          for attempt in 1 2 3 4; do
+            if ./gradlew assembleRelease; then break; fi
+            if [ "$attempt" = 4 ]; then exit 1; fi
+            echo "Retrying ($attempt)..."; sleep 30
+          done
+          cp app/build/outputs/apk/release/app-release.apk "out/weave-racer-${APP_VERSION_NAME}-${BUILD_STAMP}.apk"
+
+      - name: Signature check
+        run: |
+          APKSIGNER=$(printf '%s\n' "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n1)
+          test -n "$APKSIGNER"
+          APK="out/weave-racer-${APP_VERSION_NAME}-${BUILD_STAMP}.apk"
+          "$APKSIGNER" verify --verbose "$APK"
+          "$APKSIGNER" verify --print-certs "$APK" > "$RUNNER_TEMP/apk-certs.txt"
+          ACTUAL=$(sed -n 's/^.*certificate SHA-256 digest: //p' "$RUNNER_TEMP/apk-certs.txt" | head -n1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
+          EXPECTED=$(keytool -exportcert -keystore "$KS_FILE" -storepass:env KS_PASSWORD -alias "$KS_ALIAS" | sha256sum | cut -d ' ' -f 1)
+          echo "APK certificate SHA-256: $ACTUAL"
+          test -n "$ACTUAL"
+          test "$ACTUAL" = "$EXPECTED"
+
+      - name: Remove the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/weaveracer.keystore" "$RUNNER_TEMP/release.keystore.enc"
+
+      # The tag ends in -build<versionCode>: the in-app updater recognises a newer build from it.
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.stamp.outputs.version }}-${{ needs.stamp.outputs.stamp }}-build${{ needs.stamp.outputs.code }}
+          name: Weave Racer ${{ needs.stamp.outputs.version }} (build ${{ needs.stamp.outputs.code }})
+          body: ${{ needs.stamp.outputs.version }} (build ${{ needs.stamp.outputs.code }}) · signed APK, the game updates itself.
+          files: out/*.apk
