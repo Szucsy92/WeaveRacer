@@ -31,7 +31,7 @@ class RivalsTest {
             var overtakes = 0; var lastPlace = 4
             while (s.phase != Phase.FALLEN && frames < 60 * 600) {
                 val cx = floor(s.x / (CELL * 3)).toInt() * 3; val cz = floor(s.z / (CELL * 3)).toInt() * 3
-                if (cx != kx || cz != kz) { kx = cx; kz = cz; s.trees = treesAround(cx, cz, levelOf(d).treeGap).filter { raceKeeps(it) } }
+                if (cx != kx || cz != kz) { kx = cx; kz = cz; s.trees = emptyList() }
                 stepSimulation(s, autoSteer(s), 1.0 / 60); frames++
                 if (frames % 30 == 0 && s.race.time > 0) {
                     val place = standings(s).first { it.me }.place

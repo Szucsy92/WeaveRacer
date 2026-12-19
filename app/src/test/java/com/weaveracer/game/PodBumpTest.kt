@@ -11,6 +11,7 @@ import org.junit.Test
 import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.sin
+import org.junit.Assert.assertEquals
 
 class PodBumpTest {
     /** The player on the grid and one remote pod [gap] m ahead of it (a remote pod is moved by the test, as the network moves it). */
@@ -83,5 +84,62 @@ class PodBumpTest {
                 minGap = min(minGap, hypot(s.rivals[a].x - s.rivals[b].x, s.rivals[a].z - s.rivals[b].z))
         }
         assertTrue("two computer pods went into each other: $minGap m", minGap > 0.8)
+    }
+
+    @Test fun theSpeedIsKeptWhenTheAcceleratorIsLetGoAndTheLeftSideBrakes() {
+        val s = Simulation()
+        s.reset(Difficulty.NORMAL, GameMode.RACE, Phase.MENU); beginRun(s)
+        s.race.countdown = 0.0
+        s.throttle = true; s.brake = false
+        repeat(60 * 3) { stepRace(s, 0.0, 1.0 / 60) }
+        val v1 = s.race.speed
+        assertTrue("accelerating: $v1 m/s", v1 > 6.0)
+        s.throttle = false
+        repeat(60 * 2) { stepRace(s, 0.0, 1.0 / 60) }
+        assertEquals("let go: the speed is kept", v1, s.race.speed, v1 * 0.03)
+        s.brake = true
+        repeat(60 * 4) { stepRace(s, 0.0, 1.0 / 60) }
+        assertTrue("braking: ${s.race.speed} m/s", s.race.speed < 0.5)
+    }
+
+    @Test fun theThrustGrowsWhileTheAcceleratorIsHeld() {
+        val s = Simulation()
+        s.reset(Difficulty.NORMAL, GameMode.RACE, Phase.MENU); beginRun(s)
+        s.race.countdown = 0.0; s.throttle = true
+        repeat(15) { stepRace(s, 0.0, 1.0 / 60) }
+        val early = s.race.speed / 0.25                 // m/s2 in the first quarter second: gentle (Woodland-like)
+        repeat(60 * 3) { stepRace(s, 0.0, 1.0 / 60) }
+        val v = s.race.speed
+        repeat(15) { stepRace(s, 0.0, 1.0 / 60) }
+        val later = (s.race.speed - v) / 0.25           // after 3 s held: stronger
+        assertTrue("early $early, later $later", early < RACE_ACCEL_BASE * 1.2 && later > early)
+    }
+
+    @Test fun aComputerPodWindsBetweenTheTrunks() {
+        val s = Simulation()
+        s.raceField = aiField(1, Difficulty.NORMAL); s.raceSlot = 0
+        s.reset(Difficulty.NORMAL, GameMode.RACE, Phase.MENU); beginRun(s)
+        s.race.countdown = 0.0; s.throttle = false
+        s.x += 300.0   // (the player is out of the way)
+        val trees = ArrayList<Tree>(); var n = 0
+        for ((arc, shift) in listOf(40.0 to 0.0, 80.0 to 6.0, 120.0 to 0.0, 160.0 to 6.0)) {
+            val i = RaceTrack.indexAt(arc)
+            for (lat in listOf(-18.0, -6.0, 6.0, 18.0)) {
+                val l = lat + shift
+                trees += Tree(RaceTrack.xs[i] - RaceTrack.dzs[i] * l, RaceTrack.zs[i] + RaceTrack.dxs[i] * l, 1.0, "w${n++}")
+            }
+        }
+        s.trees = trees
+        val rv = s.rivals[0]
+        var touching = 0; var frames = 0
+        while (rv.race.progress() < 220.0 && frames < 60 * 40) {
+            stepRace(s, 0.0, 1.0 / 60); frames++
+            for (t in trees) {
+                val (ax, az) = t.collisionRadii
+                if (hypot(rv.x - t.x, rv.z - t.z) < (ax + az) / 2 + POD_RADIUS + 0.05) { touching++; break }
+            }
+        }
+        assertTrue("did not get through the trunks: ${rv.race.progress()} m in $frames frames", rv.race.progress() >= 220.0)
+        assertTrue("it drove at the trunks: touching in $touching frames", touching < 20)
     }
 }

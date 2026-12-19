@@ -74,7 +74,7 @@ class Canyon(val x: Double, val z: Double, val dx: Double, val dz: Double, val p
 class WorldCell(val feature: Feature, val ramps: List<Ramp>, val lake: Lake?, val ridge: Ridge?, val canyon: Canyon?)
 
 object World {
-    /** Off: the world is the runner's flat forest (the course race keeps its own features off the course, see [onCourse]). */
+    /** Off: the world is the runner's flat forest (the course race keeps its start stretch open, see [onCourse]). */
     @Volatile var courseMode = false
     private val cells = ConcurrentHashMap<Long, WorldCell>()
     private fun key(gx: Int, gz: Int) = (gx.toLong() shl 32) xor (gz.toLong() and 0xffffffffL)
@@ -83,10 +83,11 @@ object World {
     fun cell(gx: Int, gz: Int): WorldCell = cells.getOrPut(key(gx, gz)) { make(gx, gz) }
     fun cellAt(x: Double, z: Double) = cell(floor(x / WORLD_CELL).toInt(), floor(z / WORLD_CELL).toInt())
 
-    /** The course race keeps the world's features off its course; the free ride does not: switching forgets the made cells. */
+    /** The course race keeps the world's features off its start stretch; the free ride does not: switching forgets the made cells. */
     fun useCourse(on: Boolean) { if (on != courseMode) { courseMode = on; cells.clear() } }
 
-    private fun onCourse(x: Double, z: Double, reach: Double) = courseMode && RaceTrack.distance(x, z, reach + 30) < reach + 30
+    /** The course race keeps the start stretch open (the grid); everywhere else the course is the open world, with its water, rock and ramps. */
+    private fun onCourse(x: Double, z: Double, reach: Double) = courseMode && RaceTrack.nearStart(x, z, reach + 30)
 
     private fun make(gx: Int, gz: Int): WorldCell {
         val h = { salt: Int -> hash(gx, gz, salt) }

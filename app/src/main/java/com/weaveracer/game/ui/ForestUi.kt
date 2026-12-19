@@ -206,7 +206,10 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
                                 engine.touch = (-dx / 90f).coerceIn(-1f, 1f).toDouble()
                             } else if (uiNow.pause == PauseState.NONE) {
                                 val f = fingers.values.lastOrNull()
-                                engine.touchHold = f?.let { TouchHold(it.side, it.dragDp(dp), it.since) }
+                                // in the pod race the side a finger is on is the pedal (right: accelerator, left: brake), not a lean: it only steers by its drag
+                                engine.touchHold = f?.let { TouchHold(if (engine.sim.mode.pod) 0 else it.side, it.dragDp(dp), it.since) }
+                                engine.throttle = fingers.values.any { it.side > 0 }
+                                engine.brake = fingers.values.any { it.side < 0 }
                             }
                         }
                         touchDown(down)
@@ -227,6 +230,7 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
                             apply(c.position.x)
                         }
                         engine.touchHold = null
+                        engine.throttle = false; engine.brake = false
                         engine.touch = 0.0
                         if (look && inStartZone && !slop && upAt - downAt <= 450L && !moved && uiNow.phase.let { it == Phase.MENU || it == Phase.FALLEN } && uiNow.pause == PauseState.NONE && !settingsNow) engine.start()
                     }

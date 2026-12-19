@@ -117,6 +117,9 @@ class GameEngine(
     // Input (written by sensor / touch threads).
     @Volatile var touch = 0.0                 // the menu / pause look-around drag (-1..1)
     @Volatile var touchHold: TouchHold? = null   // the finger that steers while running (see TouchSteer)
+    /** The pedals (Weave Racer): a finger on the right half of the screen holds the accelerator down, one on the left half the brake (see ForestUi). */
+    @Volatile var throttle = false
+    @Volatile var brake = false
     private val touchSteer = TouchSteer()
     @Volatile var tilt = 0.0
     @Volatile var touchMode = false
@@ -393,6 +396,7 @@ class GameEngine(
             touchMode -> if (lookMode) { touchSteer.reset(); 0.0 } else touchSteer.step(touchTarget(touchHold, nowMs().toLong()), raw, if (s.powerUp == PowerUpType.BOOST) BOOST_FAST else 1.0)
             else -> getSteering(false, touch, tilt)
         }
+        s.throttle = throttle; s.brake = brake
         netBeforeStep()
         stepSimulation(s, steeringNow, raw)
         netAfterStep()

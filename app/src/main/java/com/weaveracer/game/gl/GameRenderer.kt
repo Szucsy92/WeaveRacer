@@ -1994,7 +1994,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
     // ---- the Race mode: the course and the pod (0.1.0) ----
     /**
-     * The course as lights: an edge light every RACE_LIGHT_GAP metres on both sides (a running wave of brightness sweeps along them, ahead
+     * The course as lights: a faint continuous edge glow on both sides (a running wave of brightness sweeps along it, ahead
      * of the pod, so the speed is felt), the start line and the boost pads as glowing patches on the ground, and the pod itself: its two
      * engines ahead (their exhaust glowing, orange and bigger while boosting), the crackling beam between them and the cables back to the cockpit.
      */
@@ -2003,17 +2003,18 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val r = s.race
         val here = tr.along[r.index]
         val course = s.mode == GameMode.RACE   // (the free ride has no course: no edge lights, start line or pads)
-        val k0 = floor((here - 30.0) / RACE_LIGHT_GAP).toInt(); val k1 = floor((here + 120.0) / RACE_LIGHT_GAP).toInt()
+        // the course's edge: one faint, continuous glow along each side (soft sprites set so close that they run into a strip; a slow wave of brightness
+        // sweeps along it ahead of the pod, so the speed is felt), not separate lights
+        val k0 = floor((here - 30.0) / RACE_GLOW_GAP).toInt(); val k1 = floor((here + 130.0) / RACE_GLOW_GAP).toInt()
         if (course) for (k in k0..k1) {
-            val arc = k * RACE_LIGHT_GAP
+            val arc = k * RACE_GLOW_GAP
             val i = tr.indexAt(arc)
             val rx = -tr.dzs[i]; val rz = tr.dxs[i]          // to the right of the way of travel
-            val wave = .55 + .45 * smoothRange(sin(arc * .06 - t * 7.0), .2, 1.0)
+            val wave = .75 + .25 * smoothRange(sin(arc * .06 - t * 7.0), .2, 1.0)
             for (side in -1..1 step 2) {
                 val px = tr.xs[i] + rx * side * RACE_EDGE; val pz = tr.zs[i] + rz * side * RACE_EDGE
-                val g = groundHeight(px, pz); val py = g + .55
-                bRace.add(px, py, pz, 1.7, 1.7, if (side < 0) Palette.raceLeft else Palette.raceRight, .8 * wave, py - g)
-                bRace.add(px, py, pz, .42, .42, Palette.raceCore, .95 * wave, py - g)
+                val g = groundHeight(px, pz); val py = g + .35
+                bRace.add(px, py, pz, 3.4, 2.2, if (side < 0) Palette.raceLeft else Palette.raceRight, .16 * wave, py - g)
             }
         }
         // the start line across the course (a row of white patches), if it is near
@@ -2028,7 +2029,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 l += 1.3; n++
             }
         }
-        // the boost pads: three rows of lemon patches, pulsing towards the way of travel
+        // the boost pads: five rows of lemon patches, pulsing towards the way of travel
         if (course) for (p in tr.pads) {
             if (!near(p)) continue
             var a = -RACE_PAD_LEN / 2
@@ -2036,9 +2037,9 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 val i = tr.indexAt(p + a)
                 val rx = -tr.dzs[i]; val rz = tr.dxs[i]
                 val pulse = .45 + .55 * smoothRange(sin(a * .9 - t * 10.0), -.2, 1.0)
-                for (l in -1..1) {
-                    val px = tr.xs[i] + rx * l * (RACE_PAD_HALF * .7); val pz = tr.zs[i] + rz * l * (RACE_PAD_HALF * .7)
-                    bRaceFlat.add(px, groundHeight(px, pz) + .08, pz, 2.0, 2.0, Palette.racePad, .6 * pulse)
+                for (l in -2..2) {
+                    val px = tr.xs[i] + rx * l * (RACE_PAD_HALF * .45); val pz = tr.zs[i] + rz * l * (RACE_PAD_HALF * .45)
+                    bRaceFlat.add(px, groundHeight(px, pz) + .08, pz, 3.2, 3.2, Palette.racePad, .6 * pulse)
                 }
                 a += 2.4
             }

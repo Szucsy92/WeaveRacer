@@ -24,7 +24,7 @@ class RaceTest {
             val cx = floor(s.x / (CELL * 3)).toInt() * 3; val cz = floor(s.z / (CELL * 3)).toInt() * 3
             if (cx == kx && cz == kz) return
             kx = cx; kz = cz
-            s.trees = treesAround(cx, cz, levelOf(s.difficulty).treeGap).filter { raceKeeps(it) }
+            s.trees = emptyList()   // (these tests are about the pace and the laps: the bot has no eyes for trunks, see PodBumpTest for the forest)
         }
     }
 
@@ -50,15 +50,17 @@ class RaceTest {
         }
     }
 
-    @Test fun theCorridorIsClearOfTrunks() {
-        var checked = 0
-        for (i in 0 until RaceTrack.size step 40) {
+    @Test fun theStartIsClearOfTrunksAndTheRestOfTheCourseIsForest() {
+        var onStart = 0; var elsewhere = 0
+        for (i in 0 until RaceTrack.size step 20) {
             val cx = floor(RaceTrack.xs[i] / CELL).toInt(); val cz = floor(RaceTrack.zs[i] / CELL).toInt()
             for (t in treesAround(cx, cz, 0.69, radius = 3).filter { raceKeeps(it) }) {
-                assertTrue(RaceTrack.distance(t.x, t.z) > RACE_HALF_WIDTH + 1.0); checked++
+                if (RaceTrack.nearStart(t.x, t.z, RACE_HALF_WIDTH + 2.0)) onStart++
+                else if (RaceTrack.distance(t.x, t.z) < RACE_HALF_WIDTH - 3.0) elsewhere++
             }
         }
-        assertTrue(checked > 100)
+        assertEquals(0, onStart)
+        assertTrue("trunks on the course: $elsewhere", elsewhere > 100)
         // the grid puts the pod on the course, pointing along it
         val s = race(Difficulty.NORMAL)
         assertTrue(RaceTrack.distance(s.x, s.z) in 2.0..3.5)   // (slot 0: the front left of the grid)
@@ -93,7 +95,7 @@ class RaceTest {
         while (t < 1.15 + RACE_COUNTDOWN - 0.1) { f.update(); stepSimulation(s, 0.0, 1.0 / 60); t += 1.0 / 60 }
         assertEquals(x0, s.x, 1e-9); assertEquals(z0, s.z, 1e-9); assertEquals(0.0, s.race.time, 1e-9)
         repeat(60) { f.update(); stepSimulation(s, 0.0, 1.0 / 60) }
-        assertTrue(s.race.speed > 5.0)
+        assertTrue("speed ${s.race.speed}", s.race.speed > 3.0)
     }
 
     @Test fun aTrunkAheadIsACrash() {
