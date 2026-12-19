@@ -40,6 +40,15 @@ const val RACE_PAD_HALF = 2.6       // (m) and half its width
 const val RACE_TURBO = 1.32         // the boost: top speed and thrust x this...
 const val RACE_TURBO_TIME = 2.4     // (s) ...for this long
 const val RACE_FINISH_COAST = 3.0   // (s) after the line the pod coasts, then the result
+const val POD_CONTACT = 1.9         // (m) two pods touch when their orbs are this near (an orb is 0.85 m in radius, plus its glass)
+const val POD_BUMP_BOUNCE = 0.3     // the share of the closing speed that bounces back
+const val POD_BUMP_HARD = 4.0       // (m/s) from this closing speed on a touch is a hit: the catch slide, the lens kick, the loss of speed
+const val POD_BUMP_COOL = 0.6       // (s) a pair can hit each other again only after this
+const val POD_BUMP_VERT = 1.6       // (m) pods that far apart in height fly over each other
+const val POD_LOSS_RAM = 0.06       // the share of its speed the pod that rams loses in a full hit...
+const val POD_LOSS_HIT = 0.24       // ...and the pod that is rammed (a pod in between loses a share in between)
+const val POD_HURT_TIME = 1.2       // (s) the pod that was rammed hurts for this long (at the hardest hit): its top speed is down by...
+const val POD_HURT_TOP = 0.90       // ...this share
 const val POD_GRAVITY = 20.0        // (m/s2) a little more than the world's: a pod's flight off a ramp is short and lively
 
 /** The pod's top speed by difficulty (m/s): ~122, ~137 and ~151 km/h, at a metre over the forest floor between the trunks. */
@@ -186,6 +195,7 @@ class RaceState {
     var lastCrash = -99.0                  // time of the last crash (for the camera, the sound, the haptics)
     var slip = 0.0                         // the sideways speed right now (m/s): the drift's strength, for the sound and the camera
     var onPad = false
+    var hurt = 0.0                         // (s) left of the hurt of a hit from another pod: the top speed is down meanwhile (see podBumps)
     // the height (0.3.0): the pod's floor height, its vertical speed, the ground under it a substep ago (its rate launches it off a
     // ramp's lip), how long it has been in the air, the moment and strength of its last landing, and whether it is in a lake's tube
     var y = 0.0; var vy = 0.0; var groundPrev = 0.0; var air = 0.0
@@ -198,7 +208,7 @@ class RaceState {
     fun reset() {
         vx = 0.0; vz = 0.0; countdown = RACE_COUNTDOWN; time = 0.0; lap = 0; lapStart = 0.0; lastLap = -1.0; bestLap = -1.0
         finished = false; finishTime = -1.0; coast = 0.0; index = 0; halfway = false; crossed = false; turbo = 0.0; lastPad = -1
-        crashes = 0; crashCool = 0.0; lastCrash = -99.0; slip = 0.0; onPad = false
+        crashes = 0; crashCool = 0.0; lastCrash = -99.0; slip = 0.0; onPad = false; hurt = 0.0
         y = 0.0; vy = 0.0; groundPrev = 0.0; air = 0.0; landAt = -99.0; landV = 0.0; inTube = false; splash = 0.0
     }
 
@@ -246,6 +256,9 @@ class Rival(val spec: RivalSpec) : PodBody {
     var heardAt = -1.0
     /** A remote pod that left the race (or was not heard of for long): it stays where it was and counts last. */
     var out = false
+    /** Seconds since it was hit by the player's pod (the catch slide of its orb, see [podSlide]; < 0 not hit) and the moment (s of the race) of the last hit between us. */
+    var caughtT = -1.0
+    var bumpAt = -99.0
     val id get() = spec.id
     val name get() = spec.name
 }
@@ -323,7 +336,9 @@ fun stepRace(s: Simulation, steering: Double, dt: Double) {
         if (hit > 6.0 && r.crashCool <= 0) crashed(s, 1)
         s.distance += r.speed * sub
         podCrash(s)
+        podBumps(s)
     }
+    for (rv in s.rivals) if (rv.caughtT >= 0.0) { rv.caughtT += dt; if (rv.caughtT >= FOLLOW_CATCH_FX) rv.caughtT = -1.0 }
     s.stride += r.speed * dt * 0.35   // (the hover's hum and sway run on this)
     if (ride) { r.index = RaceTrack.nearest(s.x, s.z, r.index); return }   // (no course in the free ride: no laps, no pads)
     progress(s, s)
@@ -343,6 +358,7 @@ fun stepRace(s: Simulation, steering: Double, dt: Double) {
         }
         progress(rv, null)
     }
+    rivalBumps(s)
 }
 
 /** The clock of one pod's race: it runs until the finish, then the coast after it; the boost and the crash cool-down run down. */
@@ -351,6 +367,7 @@ private fun tick(r: RaceState, dt: Double) {
     r.turbo = max(0.0, r.turbo - dt)
     r.crashCool = max(0.0, r.crashCool - dt)
     r.splash = max(0.0, r.splash - dt)
+    r.hurt = max(0.0, r.hurt - dt)
 }
 
 /** One substep of a pod: steering, thrust towards [top] (x the boost), grip and drift, the move. After the finish it slows. */
@@ -365,7 +382,7 @@ fun podPhysics(b: PodBody, steer: Double, sub: Double, top: Double) {
     var along = r.vx * fx + r.vz * fz
     var across = r.vx * fz - r.vz * fx
     // thrust: strong from standstill, nothing at the top speed (the boost raises both); coasting after the finish it slows
-    val lim = top * turbo
+    val lim = top * turbo * (if (r.hurt > 0) POD_HURT_TOP else 1.0)
     if (r.finished) along -= along * 0.45 * sub
     else if (along < lim) along += RACE_ACCEL * turbo * (1 - (along / lim).let { it * it }) * sub * (if (grounded) 1.0 else 0.3)
     else along -= (along - lim) * 1.5 * sub
@@ -446,6 +463,83 @@ fun autoSteer(b: PodBody, ahead: Double = 26.0, gain: Double = 2.2, lane: Double
     var d = want - b.heading
     while (d > PI) d -= 2 * PI; while (d < -PI) d += 2 * PI
     return (-d * gain).coerceIn(-1.0, 1.0)
+}
+
+/** 0..1..0 through the catch slide of a pod's orb ([t] s since the hit, < 0 for none): the same slide apart and together as a caught Follow orb ([orbCatchSpread]). */
+fun podSlide(t: Double): Double = if (t < 0.0) 0.0 else sin(PI * (t / FOLLOW_CATCH_FX).coerceIn(0.0, 1.0)).let { it * it }
+
+/**
+ * The player's pod against every rival's, one substep: the pods are solid, they cannot pass through each other. They are pushed apart (half each; a
+ * remote pod does its own half on its own device, from the same positions) and bounce a little. A hard enough touch is a hit and hurts both: the
+ * pod that rams loses a little speed, the pod that is rammed loses more and hurts for a while (its top speed is down). Who rams is who closes on
+ * the other the faster along the line between them. The hit is the Woodland catch: the orbs slide apart in green and purple and together again
+ * (the player's: [Simulation.foCaughtT], which then kicks the lens with the orb's sound; a rival's: [Rival.caughtT]).
+ */
+private fun podBumps(s: Simulation) {
+    val me = s.race
+    for (rv in s.rivals) {
+        if (rv.out) continue
+        val rr = rv.race
+        if (abs(me.y - rr.y) > POD_BUMP_VERT) continue
+        val dx = s.x - rv.x; val dz = s.z - rv.z
+        val d = hypot(dx, dz)
+        if (d >= POD_CONTACT) continue
+        // the line between them, from the rival to the player (dead on top of each other: across the player's heading)
+        val nx = if (d > 1e-6) dx / d else cos(s.heading)
+        val nz = if (d > 1e-6) dz / d else -sin(s.heading)
+        val ai = rv.spec.kind == RivalKind.AI
+        val push = (POD_CONTACT - d) * 0.5
+        s.x += nx * push; s.z += nz * push
+        if (ai) { rv.x -= nx * push; rv.z -= nz * push }
+        val rel = (me.vx - rr.vx) * nx + (me.vz - rr.vz) * nz   // < 0: closing on each other
+        if (rel >= 0) continue
+        // how fast each closes on the other (the speed along the line towards the other), before the bounce
+        val aMe = max(0.0, -(me.vx * nx + me.vz * nz)); val aRv = max(0.0, rr.vx * nx + rr.vz * nz)
+        val ramMe = if (aMe + aRv > 1e-6) aMe / (aMe + aRv) else 0.5   // my share of the ramming: 1 = I ram, 0 = I am rammed
+        val j = -(1 + POD_BUMP_BOUNCE) * rel * 0.5
+        me.vx += j * nx; me.vz += j * nz
+        if (ai) { rr.vx -= j * nx; rr.vz -= j * nz }
+        val hit = -rel
+        if (hit < POD_BUMP_HARD || s.elapsed - rv.bumpAt < POD_BUMP_COOL) continue
+        rv.bumpAt = s.elapsed
+        // the catch: both orbs slide apart (nothing more once a pod has finished and coasts: it is only in the way)
+        if (s.foCaughtT < 0.0) s.foCaughtT = 0.0
+        rv.caughtT = 0.0
+        if (me.finished || rr.finished) continue
+        val k = (hit / 14.0).coerceIn(0.35, 1.0)
+        val lossMe = k * (POD_LOSS_RAM + (POD_LOSS_HIT - POD_LOSS_RAM) * (1 - ramMe))
+        me.vx *= 1 - lossMe; me.vz *= 1 - lossMe
+        if (ramMe < 0.5) me.hurt = POD_HURT_TIME * k
+        if (ai) {
+            val lossRv = k * (POD_LOSS_RAM + (POD_LOSS_HIT - POD_LOSS_RAM) * ramMe)
+            rr.vx *= 1 - lossRv; rr.vz *= 1 - lossRv
+            if (ramMe >= 0.5) rr.hurt = POD_HURT_TIME * k
+        }
+    }
+}
+
+/** The computer pods against each other and against the remote ones (nothing passes through anything): pushed apart and bounced; a remote pod is not ours to move. No damage. */
+private fun rivalBumps(s: Simulation) {
+    val n = s.rivals.size
+    for (i in 0 until n) for (k in i + 1 until n) {
+        val a = s.rivals[i]; val b = s.rivals[k]
+        val aAi = a.spec.kind == RivalKind.AI; val bAi = b.spec.kind == RivalKind.AI
+        if ((!aAi && !bAi) || a.out || b.out) continue
+        if (abs(a.race.y - b.race.y) > POD_BUMP_VERT) continue
+        val dx = a.x - b.x; val dz = a.z - b.z
+        val d = hypot(dx, dz)
+        if (d >= POD_CONTACT) continue
+        val nx = if (d > 1e-6) dx / d else 1.0; val nz = if (d > 1e-6) dz / d else 0.0
+        val wa = if (aAi && bAi) 0.5 else if (aAi) 1.0 else 0.0   // the share of the way apart that a moves (b moves the rest)
+        val push = POD_CONTACT - d
+        a.x += nx * push * wa; a.z += nz * push * wa
+        b.x -= nx * push * (1 - wa); b.z -= nz * push * (1 - wa)
+        val rel = (a.race.vx - b.race.vx) * nx + (a.race.vz - b.race.vz) * nz
+        if (rel >= 0) continue
+        val j = -(1 + POD_BUMP_BOUNCE) * rel
+        a.race.vx += j * nx * wa; a.race.vz += j * nz * wa
+        b.race.vx -= j * nx * (1 - wa); b.race.vz -= j * nz * (1 - wa)
+    }
 }
 
 /** The player's pod's three bodies against the trunks near it: a hit bounces it off and takes most of its speed. */

@@ -1515,6 +1515,27 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         u1(p, "uInk", 0f)   // the power-up orbs have no black ink; only the Follow orb does (below)
         // Premultiplied: the veils and rim add light, the glass body darkens a little. No depth write, front faces only.
         GL.glEnable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_ONE, GL.GL_ONE_MINUS_SRC_ALPHA); GL.glDepthMask(false)
+        // A pod's orb: whole (the Follow orb's look in its colour: glass, lemon ripples, black ink), or, just hit by another pod, slid apart sideways into a
+        // green and a purple half and back together, once: the caught Follow orb of Woodland Weave Run ([spread] 0 -> 1 -> 0).
+        fun podOrb(x: Double, oy: Double, z: Double, heading: Double, size: Double, spread: Double, colour: FloatArray, dim: Float) {
+            if (spread < .02) {
+                u3(p, "uColor", keepHue(colour)); u3(p, "uVeil", keepHue(Palette.followVeil))
+                u1(p, "uInk", 1f); u1(p, "uFade", dim * fadeMul)
+                place(parent, x, oy, z, 0.0, 0.0, 0.0, size)
+                uploadOne(orbMesh(x, oy, z), parent)
+            } else {
+                val rx = cos(heading); val rz = -sin(heading)
+                for (i in 0 until ORB_SLICES) {
+                    val off = (if (i == 0) -1.0 else 1.0) * size * spread
+                    val ox = x + rx * off; val oz = z + rz * off
+                    u3(p, "uColor", keepHue(if (i == 0) Palette.ghost else Palette.shock)); u3(p, "uVeil", keepHue(if (i == 0) Palette.ghostVeil else Palette.shockVeil))
+                    u1(p, "uInk", 0f); u1(p, "uFade", (1.0 - .35 * spread).toFloat() * dim * fadeMul)
+                    place(parent, ox, oy, oz, 0.0, 0.0, 0.0, size)
+                    uploadOne(orbMesh(ox, oy, oz), parent)
+                }
+            }
+            u1(p, "uInk", 1f); u1(p, "uFade", fadeMul)
+        }
         GL.glEnable(GL.GL_CULL_FACE); GL.glCullFace(GL.GL_BACK)
         for (o in e.orbs) {
             val k = pickupK(sim, o)
@@ -1560,18 +1581,15 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             u3(p, "uColor", keepHue(Palette.orbChoices[e.myOrbColour.mod(Palette.orbChoices.size)])); u3(p, "uVeil", keepHue(Palette.followVeil))
             u1(p, "uInk", 1f); u1(p, "uFade", fadeMul)
             val oy = ownOrbY(e)
-            place(parent, sim.x, oy, sim.z, 0.0, 0.0, 0.0, RIVAL_ORB_SIZE * (if (sim.race.turbo > 0) 1.2 else 1.0))
-            uploadOne(orbMesh(sim.x, oy, sim.z), parent)
+            podOrb(sim.x, oy, sim.z, sim.heading, RIVAL_ORB_SIZE * (if (sim.race.turbo > 0) 1.2 else 1.0), orbCatchSpread(sim),
+                Palette.orbChoices[e.myOrbColour.mod(Palette.orbChoices.size)], 1f)
         }
         if (rivals) for (rv in sim.rivals) {
             if (hypot(rv.x - sim.x, rv.z - sim.z) > RIVAL_SEE) continue
             // the Follow orb's own look in the rival's colour: glass, lemon ripples, black ink; boosting it swells; one that is out is faint
-            u3(p, "uColor", keepHue(rivalColour(rv))); u3(p, "uVeil", keepHue(Palette.followVeil))
-            u1(p, "uInk", 1f)
-            u1(p, "uFade", (if (rv.out) .3f else 1f) * fadeMul)
+            // (one that has just been hit slides apart like a caught Follow orb)
             val oy = rivalOrbY(rv)
-            place(parent, rv.x, oy, rv.z, 0.0, 0.0, 0.0, RIVAL_ORB_SIZE * (if (rv.race.turbo > 0) 1.2 else 1.0))
-            uploadOne(orbMesh(rv.x, oy, rv.z), parent)
+            podOrb(rv.x, oy, rv.z, rv.heading, RIVAL_ORB_SIZE * (if (rv.race.turbo > 0) 1.2 else 1.0), podSlide(rv.caughtT), rivalColour(rv), if (rv.out) .3f else 1f)
         }
         u1(p, "uFade", fadeMul); u1(p, "uInk", 0f)
         GL.glDisable(GL.GL_CULL_FACE); GL.glDepthMask(true); GL.glDisable(GL.GL_BLEND)
@@ -2470,6 +2488,14 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     /** Power-up halos: a steady soft glow around each sphere (picked-up ones are gone). */
     private fun buildOrbHalos(e: GameEngine) {
         val v = Visuals.OrbHalo
+        // a hit pod's orb has slid apart: a green and a purple glow slide apart and back with it (as the caught Follow orb's do)
+        fun slideGlow(x: Double, y: Double, z: Double, heading: Double, spread: Double, height: Double) {
+            if (spread <= 0.0) return
+            for (i in 0 until 2) {
+                val off = (if (i == 0) -1.0 else 1.0) * RIVAL_ORB_SIZE * spread
+                bOrbHalo.add(x + cos(heading) * off, y, z - sin(heading) * off, v.SIZE * .8, v.SIZE * .8, keepHue(if (i == 0) Palette.ghost else Palette.shock), v.ALPHA * spread * .8, height)
+            }
+        }
         for (o in e.orbs) {
             if (o.taken != null) continue
             val py = groundHeight(o.p.x, o.p.z) + v.HEIGHT
@@ -2481,6 +2507,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val big = if (fs.race.turbo > 0) 1.35 else 1.0
             val sz = v.SIZE * (RIVAL_ORB_SIZE / Visuals.OrbSphere.SIZE) * .75 * big
             bOrbHalo.add(fs.x, oy, fs.z, sz, sz, keepHue(if (fs.race.turbo > 0) Palette.raceTurbo else Palette.orbChoices[e.myOrbColour.mod(Palette.orbChoices.size)]), v.ALPHA * (1.0 - dayLevel * v.DAY_DIM), (oy - groundHeight(fs.x, fs.z)))
+            slideGlow(fs.x, oy, fs.z, fs.heading, orbCatchSpread(fs), oy - groundHeight(fs.x, fs.z))
         }
         if (fs.mode.pod) for (rv in fs.rivals) {   // the rivals' orbs glow like the Follow orb: a steady halo in their colour, swelling while boosting
             if (hypot(rv.x - fs.x, rv.z - fs.z) > RIVAL_SEE) continue
@@ -2488,6 +2515,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val big = if (rv.race.turbo > 0) 1.35 else 1.0
             val sz = v.SIZE * (RIVAL_ORB_SIZE / Visuals.OrbSphere.SIZE) * .75 * big
             bOrbHalo.add(rv.x, oy, rv.z, sz, sz, keepHue(if (rv.race.turbo > 0) Palette.raceTurbo else rivalColour(rv)), v.ALPHA * (1.0 - dayLevel * v.DAY_DIM) * (if (rv.out) .3 else 1.0), (oy - groundHeight(rv.x, rv.z)))
+            slideGlow(rv.x, oy, rv.z, rv.heading, podSlide(rv.caughtT), oy - groundHeight(rv.x, rv.z))
         }
         if (followOrbShown(fs)) {
             val py = followOrbY(fs)

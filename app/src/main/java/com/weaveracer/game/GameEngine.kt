@@ -524,6 +524,11 @@ class GameEngine(
             orbLv = OrbDrone.level(g, fx, burst); orbPan = OrbDrone.pan(dx * cos(s.heading) - dz * sin(s.heading), g)
         }
         if (surviveOn(s)) orbLv = max(orbLv, OrbDrone.chaseLevel(redMix, s.threat))
+        // The race: a hit from another pod is a catch (Race.kt): the orb's drone surges at the slide apart and again when the lens kicks, as in Woodland.
+        if (s.mode.pod) {
+            val burst = max(OrbDrone.burst(s.foCaughtT), if (s.foRunT > 0.0 && s.foCaughtT < 0.0) OrbDrone.burst(FOLLOW_CATCH_RUN - s.foRunT) else 0.0)
+            if (burst > 0.0) orbLv = max(orbLv, OrbDrone.level(OrbDrone.NEAR_M, 1.0, burst))
+        }
         audio.setOrb(orbLv, orbPan)
     }
 
