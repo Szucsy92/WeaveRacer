@@ -38,7 +38,7 @@ the record and the fastest lap (kept in the settings store: `race_best_ms`, `rac
   It stays under the crowns: for every tree whose crown reaches over it (`CROWN_REACH` 4.6 m x scale, blended in over `CROWN_FADE` 3 m) the height is capped at the crown's
   underside (`CROWN_UNDER` 6.0 m x scale, less `CROWN_MARGIN` .6 m); down at once, up eased; never lower than 1.5 m over the orb's ground or 1 m over the ground under it.
   (Before 1.2.0: 1.05 m over the ground under the pod, in the cockpit.)
-- Orbs (1.2.0): the player's pod and the rivals are glass orbs with a comet tail; five colours to pick (`ui.OrbChoice`), sent to the others (docs/multiplayer.md).
+- Orbs (1.2.0): the player's pod and the rivals are glass orbs with a comet tail, all of them bobbing like the Follow orb (1.4.0: `orbBob`, 0.36 m, each orb on its own phase and pace, so none bobs in step with another); five colours to pick (`ui.OrbChoice`), sent to the others (docs/multiplayer.md).
 - The tree window is rebuilt every third cell (18 m) instead of every cell: about as often per second as on foot.
 - `GameRenderer.buildRace`: edge lights every 9 m (30 m behind to 120 m ahead), a wave of brightness running along them; the start line
   and the pads as glowing patches on the ground; the pod as light (engine bodies, intakes, exhaust - orange while boosting -, the beam
@@ -50,7 +50,12 @@ the record and the fastest lap (kept in the settings store: `race_best_ms`, `rac
 - The grid: slot 0 and 1 side by side 12 m behind the line (2.8 m left and right of the middle), every further pair 12 m back.
 - Computer pods (`aiField`): 3 in single player, skill round the difficulty (0.62 / 0.74 / 0.86, spread +-); top speed x (0.90 + 0.12 skill)
   of the player's; they follow a line that wanders across the course (`lane`) and steer at a point ahead of it (`autoSteer`); they
-  never touch the trunks. When the player's race is over, the ones still racing run on at once to their finish (`finishAiRivals`).
+  never touch the trunks (`aiPlan` tries seven ways round the heading and takes the one that is clear the farthest).
+- Since 1.4.0 they move like the Woodland Follow orb (`AiLife`, with the orb's own constants and `followCurve`): a route of three characters (winding, weaving,
+  wide slow arcs) crossfaded into another every 5-11 s; a sway and a small weave on top; turn episodes (off the line a little and back by exactly as much, a big
+  swing after a long straight); a pace that breathes (+-6 %, `AiLife.pace`); a steering that changes only so fast (`AI_SLEW_OPEN`, quick only when a trunk
+  is close ahead). All of it is a bias on the heading the pod aims at, fading out at the verge of the course, so they stay on it and clear of the trunks. Every pod has
+  its own seed (from its id): its own phases, its own liveliness (0.8-1.2), so no two move alike. When the player's race is over, the ones still racing run on at once to their finish (`finishAiRivals`).
 - Since 1.1.0 the rivals are drawn as orbs, not pods: the Follow orb's glass sphere (ripples, ink, halo) in the rival's own colour, `RIVAL_ORB_SIZE` .85 m, with a comet tail of light. Their motion is unchanged.
 - Remote pods: see `docs/multiplayer.md`.
 - Standings: finished pods by time, then by how far round (`RaceState.progress`), the ones out last. The pods pass through each other.

@@ -41,8 +41,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private companion object {
         const val XRAY_ALPHA = 0.85f   // the alpha of the see-through copy of an orb during the Ghost (its strength: ghostXray)
         const val RIVAL_ORB_SIZE = .85     // a rival orb's radius (m): the Follow orb's sphere (.462) was made for a runner; at race speed a rival has to read from afar
-        const val RIVAL_ORB_LIFT = 1.0     // its centre over the surface (m)
-        const val RIVAL_ORB_BOB = .14      // how far it rises and sinks (m)
+        const val RIVAL_ORB_LIFT = 1.4     // its centre over the surface (m): high enough that the lowest point of the bob still clears the ground (LIFT - BOB - radius > 0)
+        const val RIVAL_ORB_BOB = .36      // how far it rises and sinks (m): the Follow orb's own bob (Visuals.OrbSphere.FOLLOW_BOB .38), so it reads at race speed too
         const val RIVAL_SEE = 150.0        // beyond this the rival is not drawn (m)
         const val ORB_SLICES = 2      // a caught Follow orb slides apart into two: a green one to the left and a purple one to the right
         const val CROWN_NEAR_SUBDIVISIONS = 2     // same canopy detail as the web build, close to the runner
@@ -2073,8 +2073,18 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     /** The glass colour of a rival: its own colour from the palette, told apart by slot as the engines were. */
     private fun rivalColour(rv: Rival) = Palette.orbChoices[rv.spec.colour.mod(Palette.orbChoices.size)]
     /** The orb's centre above the ground: it rides the surface the pod rode, bobbing a little (each its own phase) like the Follow orb. */
-    private fun ownOrbY(e: GameEngine) = e.podY + RIVAL_ORB_LIFT + sin(animT * Visuals.OrbSphere.FOLLOW_BOB_SPEED) * RIVAL_ORB_BOB
-    private fun rivalOrbY(rv: Rival) = rv.race.y + RIVAL_ORB_LIFT + sin(animT * Visuals.OrbSphere.FOLLOW_BOB_SPEED + rv.spec.slot * 1.7) * RIVAL_ORB_BOB
+    private fun ownOrbY(e: GameEngine) = e.podY + RIVAL_ORB_LIFT + orbBob(e.myOrbColour + 101)
+    private fun rivalOrbY(rv: Rival) = rv.race.y + RIVAL_ORB_LIFT + orbBob(rv.spec.id.hashCode())
+    /**
+     * The Follow orb's rise and sink, for every orb of the race (mine, the computer's, the friends'): the same wave, but each orb on its own phase and a
+     * slightly different pace (+-8 %), taken from its [key], so they never bob in step.
+     */
+    private fun orbBob(key: Int): Double {
+        val k = key and 0xffff
+        val ph = hash(k, 3, 901) * 2 * PI
+        val sp = 1.0 + (hash(k, 4, 902) - 0.5) * 0.16
+        return sin(animT * Visuals.OrbSphere.FOLLOW_BOB_SPEED * sp + ph) * RIVAL_ORB_BOB
+    }
 
     // ---- relics (spore spiral, fairy ring) ----
     private val fp = DoubleArray(3)   // scratch: a fairy-ring sphere's position

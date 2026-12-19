@@ -29,6 +29,12 @@ const val RACE_ACCEL = 11.0         // (m/s2) thrust at a standstill, once the p
 const val RACE_ACCEL_BASE = 4.0     // (m/s2) the thrust at the first touch of the pedal: gentle, like Woodland's pace...
 const val RACE_THRUST_RAMP = 2.5    // (s) ...growing to RACE_ACCEL while the pedal is held down (the acceleration is dynamic)
 const val RACE_BRAKE = 26.0         // (m/s2) the brake (the left side of the screen)
+// The computer pods' living line (1.4.0), after the Follow orb of Woodland (its constants, FOLLOW_*, are reused; these only scale them to a pod at 40 m/s on a wide course)
+const val AI_WISH_TO_HEADING = 0.30 // (s) the route's turning wish (rad/s, as the Follow orb's) becomes a bias on the heading it aims at (rad): wish x this
+const val AI_EPI_SCALE = 0.55       // the turn episodes (a turn off the line and back by as much) are this share of the Follow orb's size
+const val AI_SLEW_OPEN = 2.0        // (1/s) in the open the steering changes at most this fast (the Follow orb's turn acceleration, FOLLOW_TURN_ACCEL, in steering units): arcs start and end gently
+const val AI_SLEW_BLOCKED = 6.0     // ... and this fast when a trunk or rock is close ahead (a dodge may not be late)
+const val AI_EDGE_FROM = 11.0       // (m) from the middle line on, the winding fades out (full at 18 m): it never winds into the verge
 const val RACE_CRUISE_ACCEL = 6.0   // (m/s2) with no pedal the pod runs on by itself, up to the Woodland pace (see [raceCruise]): this is how fast it gets there from a standstill or after a brake
 const val RACE_COAST = 0.35         // (1/s) over the Woodland pace and off the accelerator, the excess speed dies away at this rate (the accelerator is a plus, it is not kept)
 const val RACE_BRAKE_SOFT = 14.0    // (m/s2) the player's brake: gentle, the pod can be accelerated back at once...
@@ -270,6 +276,110 @@ enum class RivalKind { AI, REMOTE }
  */
 data class RivalSpec(val id: String, val name: String, val kind: RivalKind, val slot: Int, val colour: Int, val skill: Double = 0.8)
 
+private fun ease01(u: Double): Double { val c = u.coerceIn(0.0, 1.0); return c * c * (3 - 2 * c) }
+
+/**
+ * The living line of a computer pod: the Follow orb's way of moving, taken from Woodland and bent to a race. Like the orb it has
+ *  - a route: three characters (followCurve: winding, weaving, wide slow arcs), each a sum of slow waves, crossfaded into another every 5-11 s, never the same twice in a row;
+ *  - a sway on top of it, always present, and a quick small weave, so it is never dead straight; all of it low-passed, no sharp wish;
+ *  - turn episodes: now and then, in the open, it turns off its line by a little and turns back by exactly as much; after a long straight, a bigger swing;
+ *  - a pace that breathes: slow waves of speed that never add up to much;
+ *  - a steering that changes only so fast (the arcs start and end gently).
+ * What differs from the orb: it is not led by a runner but by the course, so all of this is a bias on the heading it aims at (it is still kept on the course by
+ * the line it follows and clear of the trunks by its look-ahead, aiPlan), and every pod has its own seed, phases and liveliness, so no two move alike.
+ */
+class AiLife(private val seed: Int) {
+    private val key = seed and 0xffff
+    private var plan = (hash(key, 12, 502) * FOLLOW_PLANS).toInt().coerceAtMost(FOLLOW_PLANS - 1)
+    private var phase = hash(key, 11, 501) * 2 * PI
+    private var planB = 0; private var phaseB = 0.0; private var blendT = -1.0; private var seg = 0
+    private var nextSwitch = FOLLOW_SWITCH_MIN + hash(key, 13, 503) * FOLLOW_SWITCH_SPAN
+    /** How lively this pod is (0.8 .. 1.2 of the pattern): the winding and the episodes are scaled by it. */
+    val liveliness = 0.8 + 0.4 * hash(key, 14, 504)
+    private val paceA = hash(key, 15, 505) * 2 * PI
+    private val paceB = hash(key, 16, 506) * 2 * PI
+    private var planF = 0.0
+    private var age = 0.0
+    private var epiState = 0; private var epiOff = 0.0; private var epiGoal = 0.0; private var epiRate = 0.0; private var epiHold = 0.0
+    private var epiN = 0; private var epiClock = FOLLOW_EPI_PAUSE * 2 + hash(key, 17, 507) * FOLLOW_EPI_PAUSE_SPAN; private var epiBig = false
+    private var straightT = 0.0
+    /** The steering as it is after the slew limit (-1..1). */
+    var steer = 0.0
+
+    /** The pace's breathing: about +-6 % in slow waves (the Follow orb's `live` and its rhythm), each pod on its own phase. */
+    fun pace(t: Double) = 1.0 + 0.04 * sin(0.53 * t + paceA) + 0.02 * sin(1.31 * t + paceB) + 0.02 * sin(FOLLOW_RHYTHM_W * 0.5 * t + 1.7 * paceA)
+
+    /**
+     * The bias (rad) on the heading the pod aims at, for the frame: [t] its race time, [free] how far the way ahead was free last frame (m), [edge] 1 in the
+     * middle of the course down to 0 at its verge.
+     */
+    fun bias(dt: Double, t: Double, free: Double, edge: Double): Double {
+        age += dt
+        if (blendT < 0.0 && t >= nextSwitch) {
+            seg++
+            planB = (plan + 1 + (hash(seg, key, 4711) * (FOLLOW_PLANS - 1)).toInt().coerceAtMost(FOLLOW_PLANS - 2)) % FOLLOW_PLANS
+            phaseB = hash(seg, key, 9173) * 2 * PI
+            blendT = 0.0
+        }
+        var mix = 0.0
+        if (blendT >= 0.0) {
+            blendT += dt
+            mix = ease01(blendT / FOLLOW_BLEND)
+            if (blendT >= FOLLOW_BLEND) {
+                plan = planB; phase = phaseB; blendT = -1.0; mix = 0.0
+                nextSwitch = t + FOLLOW_SWITCH_MIN + hash(seg, key, 3319) * FOLLOW_SWITCH_SPAN
+            }
+        }
+        val route = (1.0 - mix) * followCurve(plan, t, phase) + (if (mix > 0.0) mix * followCurve(planB, t, phaseB) else 0.0)
+        val mood = 1.0 + 0.2 * sin(0.13 * t + phase) + 0.1 * sin(0.37 * t + 2.0 * phase)
+        val ramp = ease01((age - 1.0) / 8.0)    // calm at the start, the winding comes with the pace
+        val open = 0.6 + 0.4 * ease01((free - 6.0) / 20.0)
+        val wish = (route * mood * FOLLOW_ROUTE_GAIN + 0.05 * sin(2.3 * t + phase * 2.1) + 0.03 * sin(3.9 * t + phase)) * ramp * open
+        val sway = FOLLOW_SWAY * (0.6 * sin(FOLLOW_SWAY_W * t + phase * 3.1) + 0.4 * sin(1.9 * FOLLOW_SWAY_W * t + phase * 1.7 + 1.3)) *
+            ease01((free - 8.0) / 12.0) * ramp * 0.8
+        planF += (wish + sway - planF) * min(1.0, dt * FOLLOW_PLAN_EASE)
+        // the turn episode: off the line by a little, a short hold, back by exactly as much (a big swing after a long straight)
+        epiClock -= dt
+        when (epiState) {
+            0 -> if (epiClock <= 0.0 && ramp > 0.9 && free > FOLLOW_EPI_FREE) {
+                epiN++
+                epiBig = straightT > FOLLOW_BIG_AFTER && free > FOLLOW_BIG_FREE
+                val size = (if (epiBig) FOLLOW_BIG_MIN + hash(epiN, key, 6101) * FOLLOW_BIG_SPAN else FOLLOW_EPI_MIN + hash(epiN, key, 6102) * FOLLOW_EPI_SPAN) * AI_EPI_SCALE
+                epiGoal = (if (hash(epiN, key, 6103) < 0.5) -1.0 else 1.0) * size
+                epiRate = if (epiBig) FOLLOW_BIG_RATE else FOLLOW_EPI_RATE
+                epiState = 1
+            }
+            1 -> {
+                val step = epiRate * dt
+                if (abs(epiGoal - epiOff) <= step) { epiOff = epiGoal; epiState = 2; epiHold = if (epiBig) FOLLOW_BIG_HOLD_MIN + hash(epiN, key, 6104) * FOLLOW_BIG_HOLD_SPAN else 0.15 }
+                else epiOff += if (epiGoal > epiOff) step else -step
+                if (free < FOLLOW_EPI_FREE * 0.6) epiState = 3
+            }
+            2 -> { epiHold -= dt; if (epiHold <= 0.0 || free < FOLLOW_EPI_FREE * 0.6) epiState = 3 }
+            else -> {
+                val step = epiRate * dt
+                if (abs(epiOff) <= step) {
+                    epiOff = 0.0; epiState = 0
+                    epiClock = (if (epiBig) FOLLOW_BIG_PAUSE + hash(epiN, key, 6105) * FOLLOW_BIG_PAUSE_SPAN else FOLLOW_EPI_PAUSE + hash(epiN, key, 6106) * FOLLOW_EPI_PAUSE_SPAN)
+                    if (epiBig) straightT = 0.0
+                } else epiOff += if (epiOff > 0) -step else step
+            }
+        }
+        return (planF * AI_WISH_TO_HEADING + epiOff) * liveliness * edge
+    }
+
+    /** The steering the plan wants, [raw] (-1..1), as it goes out: it changes only so fast ([slew] per second). Also keeps the count of how long it has been straight. */
+    fun slewed(raw: Double, dt: Double, blocked: Boolean): Double {
+        val slew = if (blocked) AI_SLEW_BLOCKED else AI_SLEW_OPEN
+        steer += (raw - steer).coerceIn(-slew * dt, slew * dt)
+        if (abs(steer) < 0.12 && epiState == 0) straightT += dt else if (abs(steer) >= 0.12) straightT = 0.0
+        return steer
+    }
+
+    /** How far the way ahead was free in the last plan (m): the bias reads it next frame. */
+    var free = 60.0
+}
+
 /** A rival pod. A computer one is driven by [stepRace] (it follows its own line, no trunks); a remote one is placed by [applyRemote]. */
 class Rival(val spec: RivalSpec) : PodBody {
     override var x = 0.0; override var z = 0.0; override var heading = 0.0
@@ -288,6 +398,8 @@ class Rival(val spec: RivalSpec) : PodBody {
     val near = ArrayList<Tree>(48)
     var aiSteer = 0.0
     var aiDrive = 1.0
+    /** Its living line and pace (see [AiLife]): its own seed, so no two pods move alike. */
+    val life = AiLife(spec.id.hashCode())
     val id get() = spec.id
     val name get() = spec.name
 }
@@ -386,12 +498,12 @@ fun stepRace(s: Simulation, steering: Double, dt: Double) {
         val rr = rv.race
         tick(rr, dt)
         val skill = rv.spec.skill
-        val rtop = raceTop(s.difficulty) * (0.90 + 0.12 * skill)
+        val rtop = raceTop(s.difficulty) * (0.90 + 0.12 * skill) * rv.life.pace(rr.time)
         // its line wanders across the course, a little different for each (the course is wide); and it weaves between the trunks and the rock on the way
         rv.lane = aiLane(rr.time, rv.spec.slot, skill)
         val ahead = 22.0 + 10 * skill; val gain = 1.7 + 0.8 * skill
         aiGather(s, rv)
-        aiPlan(s, rv, ahead, gain, rv.lane)
+        aiPlan(s, rv, ahead, gain, rv.lane, dt)
         for (n in 0 until count) {
             val steer = if (rr.finished) autoSteer(rv, ahead = ahead, gain = gain, lane = rv.lane) * 0.6 else rv.aiSteer
             podPhysics(rv, steer, sub, rtop, if (rr.finished) 1.0 else rv.aiDrive)
@@ -648,12 +760,14 @@ private fun aiBlocked(rv: Rival, h: Double, len: Double): Double {
  * one that is clear the farthest (a small price on leaving the line and on swinging the nose), so it winds between the trunks instead of driving at
  * them; with no way clear for a while it eases off the accelerator. The steering and the pedal are left in [Rival.aiSteer] and [Rival.aiDrive].
  */
-private fun aiPlan(s: Simulation, rv: Rival, ahead: Double, gain: Double, lane: Double) {
+private fun aiPlan(s: Simulation, rv: Rival, ahead: Double, gain: Double, lane: Double, dt: Double) {
     val rr = rv.race
     val i = RaceTrack.nearest(rv.x, rv.z, rr.index)
     val j = RaceTrack.indexAt(RaceTrack.along[i] + ahead + rr.speed * 0.35)
     val tx = RaceTrack.xs[j] - RaceTrack.dzs[j] * lane; val tz = RaceTrack.zs[j] + RaceTrack.dxs[j] * lane
-    val want = atan2(-(tx - rv.x), -(tz - rv.z))
+    // the living line: the Follow orb's winding as a bias on where it aims (fading out towards the verge of the course)
+    val edge = 1.0 - ease01((abs(RaceTrack.lateral(rv.x, rv.z, i)) - AI_EDGE_FROM) / 7.0)
+    val want = atan2(-(tx - rv.x), -(tz - rv.z)) + rv.life.bias(dt, rr.time, rv.life.free, edge)
     var best = want; var bestFree = 1e9; var bestCost = Double.MAX_VALUE
     val len = (rr.speed * 1.1).coerceIn(14.0, 46.0)
     for (k in -3..3) {
@@ -667,7 +781,8 @@ private fun aiPlan(s: Simulation, rv: Rival, ahead: Double, gain: Double, lane: 
     }
     var d = best - rv.heading
     while (d > PI) d -= 2 * PI; while (d < -PI) d += 2 * PI
-    rv.aiSteer = (-d * gain).coerceIn(-1.0, 1.0)
+    rv.life.free = bestFree.coerceAtMost(len * 1.5)
+    rv.aiSteer = rv.life.slewed((-d * gain).coerceIn(-1.0, 1.0), dt, bestFree < len * 0.5)
     rv.aiDrive = if (bestFree < len * 0.45 && rr.speed > 12.0) -0.5 else 1.0
 }
 
