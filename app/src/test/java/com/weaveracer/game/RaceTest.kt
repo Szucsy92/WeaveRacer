@@ -107,7 +107,7 @@ class RaceTest {
         s.trees = listOf(t)
         s.race.vx = fx * 30; s.race.vz = fz * 30
         var crashed = false
-        repeat(60) { stepSimulation(s, 0.0, 1.0 / 60); if (s.race.crashes > 0 && !crashed) { crashed = true; assertTrue("speed ${s.race.speed}", s.race.speed < 20.0) } }   // (head-on: it is thrown back at 0.6 of its speed)
+        repeat(60) { stepSimulation(s, 0.0, 1.0 / 60); if (s.race.crashes > 0 && !crashed) { crashed = true; assertTrue("speed ${s.race.speed}", s.race.speed < 20.0) } }   // (head-on: it is thrown back at 0.3 of its speed since 1.5.0)
         assertTrue(crashed)
         assertEquals(1, s.hits)
         assertTrue(s.impact > 0 || s.race.crashes == 1)
@@ -154,6 +154,23 @@ class RaceTest {
         assertTrue("one touch, not a string of hits: ${s.hits}", s.hits <= 1)
         val d = hypot(s.x - t.x, s.z - t.z)
         assertTrue("out of the trunk: $d", d >= (ax + az) / 2 + POD_RADIUS - 1e-6)
+    }
+
+    @Test fun aGrazeOfATrunkIsASlide() {
+        // 1.5.0: a graze (a trunk touched at a few m/s into it) is no bounce: the speed along the bark is kept, nothing comes back, no crash
+        val s = race(Difficulty.NORMAL)
+        s.phase = Phase.RUNNING; s.race.countdown = 0.0
+        val fx = -sin(s.heading); val fz = -cos(s.heading)
+        val rx = cos(s.heading); val rz = -sin(s.heading)
+        val t = Tree(s.x + fx * 20, s.z + fz * 20, 1.0, "t")
+        s.trees = listOf(t)
+        val (ax, az) = t.collisionRadii
+        val lat = ((ax + az) / 2 + POD_RADIUS) * 0.97
+        s.x -= rx * lat; s.z -= rz * lat
+        s.race.vx = fx * 30; s.race.vz = fz * 30
+        repeat(60) { stepSimulation(s, 0.0, 1.0 / 60) }
+        assertEquals("a graze is no crash", 0, s.race.crashes)
+        assertTrue("speed ${s.race.speed}", s.race.speed > 26.0)
     }
 
     @Test fun aPadBoosts() {

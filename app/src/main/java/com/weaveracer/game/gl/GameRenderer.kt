@@ -1903,18 +1903,19 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         }
     }
 
-    /** The rock of the ridges and canyons near the player (their meshes made the first time; those left far behind freed). */
+    /** The rock of the hills (the ridges', the lake tubes' ends) and canyons near the player (their meshes made the first time; those left far behind freed). */
     private fun drawWorldRock(s: Simulation) {
         if (!s.mode.pod || Gallery.active) return
         val near = ArrayList<Any>()
-        near.addAll(World.ridgesNear(s.x, s.z, 170.0)); near.addAll(World.canyonsNear(s.x, s.z, 170.0))
-        near.addAll(World.lakesNear(s.x, s.z, 170.0, 4).filter { it.tube })
+        for (rg in World.ridgesNear(s.x, s.z, 170.0)) near.add(rg.hill)
+        near.addAll(World.canyonsNear(s.x, s.z, 170.0))
+        for (k in World.lakesNear(s.x, s.z, 170.0, 4)) if (k.tube) { near.add(k); near.addAll(k.hills) }   // (the lake itself keeps its tube's glass mesh)
         val drop = worldMeshes.keys.filter { it !in near }
         for (k in drop) worldMeshes.remove(k)?.release()
         material(litProg, Palette.rock, rough = .96f)
         for (f in near) {
             if (f is Lake) continue
-            val m = worldMeshes.getOrPut(f) { Mesh(if (f is Ridge) WorldGeo.ridge(f) else WorldGeo.canyon(f as Canyon), 1) }
+            val m = worldMeshes.getOrPut(f) { Mesh(if (f is Hill) WorldGeo.hill(f) else WorldGeo.canyon(f as Canyon), 1) }
             uploadOne(m, identity)
         }
     }
@@ -1949,12 +1950,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
      * canyons' walls, and a row of amber lights on each ramp's lip, so a ramp is seen in the mist before it is reached.
      */
     private fun buildWorldSprites(s: Simulation, t: Double) {
-        for (rg in World.ridgesNear(s.x, s.z, 150.0)) {
-            if (!rg.falls) continue
-            // over the first mouth: from the hump's brow down to the ground, as wide as the tunnel and a little more
-            val mx = rg.x - rg.dx * (RIDGE_LEN / 2 + .6); val mz = rg.z - rg.dz * (RIDGE_LEN / 2 + .6)
-            curtain(s, t, mx, mz, rg.dz, -rg.dx, TUNNEL_HALF + 2.5, RIDGE_H * .82, rg.hashCode())
-        }
+        for (rg in World.ridgesNear(s.x, s.z, 150.0)) if (rg.falls) slopeFall(s, t, rg)
         for (c in World.canyonsNear(s.x, s.z, 150.0)) for ((u, side) in c.falls) {
             val off = c.offset(u) + side * (CANYON_HALF + .4)
             val fx = c.x + c.dx * u + c.dz * off; val fz = c.z + c.dz * u - c.dx * off
@@ -1967,6 +1963,38 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 val g = groundHeight(px, pz) + .25
                 bRace.add(px, g, pz, .9, .9, Palette.rampLight, .55 + .35 * sin(t * 6 + k), .25)
             }
+        }
+    }
+
+    /**
+     * A waterfall down a hill's flank (1.5.0; it was a curtain hung over the tunnel's mouth): streaks run down the slope from the crown's
+     * shoulder to the foot, each column following the skin's own height, and the spray stands where the stream ends (the pod rides through it).
+     */
+    private fun slopeFall(s: Simulation, t: Double, rg: Ridge) {
+        val hl = rg.hill
+        val u0 = rg.fallU
+        if (hypot(hl.x + hl.dx * u0 - s.x, hl.z + hl.dz * u0 - s.z) > 140) return
+        val sd = rg.fallSide.toDouble()
+        val rx = hl.dz * sd; val rz = -hl.dx * sd           // across, towards the fall's side
+        val bTop = hl.flat + 1.0
+        val bFoot = hl.widthAt(u0) - 3.0
+        var col = 0
+        var d = -2.1
+        while (d <= 2.1) {
+            val u = u0 + d
+            for (k in 0 until 4) {
+                val p = (t * 0.2 + hash(col, 5, 91) + k * 0.25) % 1.0
+                val b = bTop + (bFoot - bTop) * p
+                val px = hl.x + hl.dx * u + rx * b; val pz = hl.z + hl.dz * u + rz * b
+                val y = WorldGeo.skinY(hl, u, b, px, pz) + 0.7
+                bRace.add(px, y, pz, .5, 1.5, Palette.fall, .34, y - groundHeight(px, pz))
+            }
+            d += .7; col++
+        }
+        for (k in 0 until 5) {
+            val u = u0 + (k - 2) * 1.2
+            val px = hl.x + hl.dx * u + rx * bFoot; val pz = hl.z + hl.dz * u + rz * bFoot
+            bRace.add(px, groundHeight(px, pz) + 1.0 + .4 * sin(t * 2 + k), pz, 4.5, 3.0, Palette.spray, .16)
         }
     }
 

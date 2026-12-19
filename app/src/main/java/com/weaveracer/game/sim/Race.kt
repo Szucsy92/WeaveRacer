@@ -44,10 +44,14 @@ const val RACE_GRIP = 2.6           // (1/s) how quickly its way swings round to
 const val RACE_SCRUB = 0.55         // the share of the sideways speed a drift wipes off (the rest swings round with the grip)
 const val POD_RADIUS = 0.9          // (m) the pod is one sphere for trunks and rock: the orb is drawn 0.85 m in radius (RIVAL_ORB_SIZE), plus its glass. Nothing sticks out of it (since 1.3.1 the old engines 4.2 m ahead are gone)
 const val POD_ROCK_MARGIN = 0.1     // (m) the rock and the glass keep the sphere's middle this much further than its radius
-const val TREE_BOUNCE = 0.6         // a trunk throws the orb back like a ball: the speed into it comes back as this share (the speed along the bark is kept whole, so a glance costs next to nothing)
-const val TREE_TURN = 0.6           // the share of the way from its old heading to its new way the nose swings on a bounce (so the grip does not pull it straight back into the trunk)
-const val TREE_TURN_MAX = 0.5       // (rad) ... and the most it swings
-const val TREE_FX_MIN = 2.5         // (m/s) from this speed into a trunk on, the touch glitches the orb and kicks the lens (as a catch does in Woodland)
+const val TREE_BOUNCE = 0.3         // a trunk throws the orb back like a ball, but softly (1.5.0; it was 0.6): at most this share of the speed into it comes back, only on a head-on hit
+const val TREE_SLIDE = 3.0          // (m/s) a touch slower than this into the bark is a pure slide: nothing comes back, the speed along the bark is all kept
+const val TREE_HEAD_ON = 14.0       // (m/s) from this speed into the bark on, the bounce is the full TREE_BOUNCE (between: it grows with the speed)
+const val TREE_TURN = 0.25          // the share of the way from its old heading to its new way the nose swings on a bounce (was 0.6: it swung the orb into the next trunk)
+const val TREE_TURN_MAX = 0.2       // (rad) ... and the most it swings (was 0.5)
+const val TREE_FX_MIN = 2.5         // (m/s) from this closing speed on, a touch between pods glitches both orbs and kicks the lens (as a catch does in Woodland)
+const val TREE_GLITCH_MIN = 4.0     // (m/s) from this speed into a trunk on, the touch glitches the orb and kicks the lens (1.5.0; trunks used TREE_FX_MIN, 2.5, and fired on every brush)
+const val TREE_CRASH = 9.0          // (m/s) into a trunk: a hard hit that counts as a crash (was 6)
 const val RACE_CRASH_KEEP = 0.32    // a crash leaves this share of the speed
 const val RACE_CRASH_COOL = 0.45    // (s) a second crash cannot count sooner
 const val RACE_PAD_LEN = 12.0       // (m) a boost pad's length along the course
@@ -814,9 +818,10 @@ private fun podTouchFx(s: Simulation) {
 
 /**
  * The player's orb (one sphere, POD_RADIUS) against the trunks near it. A trunk does not catch it, it throws it off like a ball (1.3.2): the
- * speed along the bark is kept, the speed into it comes back as [TREE_BOUNCE] of itself, and the nose swings to the new way so the grip does not
- * pull it straight back in. A glance costs a few per cent of the speed, only a head-on hit costs much. Every touch of any weight is felt as in
- * Woodland: the orb slides apart in glitch ([Simulation.foCaughtT]) and then the lens kicks ([Simulation.foKick]); a hard one (over 6 m/s into the
+ * speed along the bark is kept, the speed into it is taken out and (1.5.0) only a hard hit gives any of it back: up to [TREE_BOUNCE] of itself
+ * from [TREE_HEAD_ON] m/s into the bark, nothing under [TREE_SLIDE]. The nose swings a little to the new way ([TREE_TURN], at most
+ * [TREE_TURN_MAX] rad) so the grip does not pull it straight back in. A graze costs next to nothing. A touch of weight is felt as in
+ * Woodland: the orb slides apart in glitch ([Simulation.foCaughtT]) and then the lens kicks ([Simulation.foKick]); a hard one (over TREE_CRASH, 9 m/s into the
  * trunk) also counts as a crash, kicks the camera and buzzes.
  */
 private fun podCrash(s: Simulation) {
@@ -836,7 +841,9 @@ private fun podCrash(s: Simulation) {
         val into = r.vx * nx + r.vz * nz
         if (into >= 0) continue
         val n = -into
-        r.vx += (1 + TREE_BOUNCE) * n * nx; r.vz += (1 + TREE_BOUNCE) * n * nz
+        // the speed into the bark is taken out; how much comes back grows with it: a glance is a slide, a head-on hit a soft bounce
+        val bounce = TREE_BOUNCE * ((n - TREE_SLIDE) / (TREE_HEAD_ON - TREE_SLIDE)).coerceIn(0.0, 1.0)
+        r.vx += (1 + bounce) * n * nx; r.vz += (1 + bounce) * n * nz
         // the nose follows the new way (only when it still goes forward: a head-on hit throws it back and the nose stays)
         val fx = -sin(s.heading); val fz = -cos(s.heading)
         if (r.vx * fx + r.vz * fz > 0.0 && hypot(r.vx, r.vz) > 3.0) {
@@ -844,10 +851,10 @@ private fun podCrash(s: Simulation) {
             while (dh > PI) dh -= 2 * PI; while (dh < -PI) dh += 2 * PI
             s.heading += (dh * TREE_TURN).coerceIn(-TREE_TURN_MAX, TREE_TURN_MAX)
         }
-        if (n > TREE_FX_MIN && r.crashCool <= 0) {
+        if (n > TREE_GLITCH_MIN && r.crashCool <= 0) {
             r.crashCool = RACE_CRASH_COOL
             podTouchFx(s)   // the orb's glitch and the lens kick, together
-            if (n > 6.0) {
+            if (n > TREE_CRASH) {
                 r.crashes++; r.lastCrash = s.elapsed
                 s.hits++
                 s.impact = IMPACT_DURATION

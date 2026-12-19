@@ -419,8 +419,6 @@ object Tuning {
     @Volatile var surviveGates = 1.0
     @Volatile var blackHoles = 1.0
     @Volatile var secrets = 1.0
-    /** Share of the latest version's forest density: 1 = unchanged, 0 = no trees. */
-    @Volatile var trees = 1.0
 }
 
 const val HOLE_CELL = 220
@@ -441,10 +439,9 @@ class Level(val treeGap: Double, val accel: Double, val maxSpeed: Double, val st
 fun levelOf(d: Difficulty) = when (d) {
     // (4.0.3: the top pace -5 % and a slower climb, the start paces kept: Easy 13.8 / 155, Normal 15.6 / 120, Hard 17.5 / 90 before - at 17.5 m/s, 22.75
     // with the Boost, the Hard runs ended on 5 hits and the orb had little room to find a way)
-    // Keep one thirty-second of the original tree density on every difficulty.
-    Difficulty.EASY -> Level(0.0178125, 165.0, 13.2, startSpeed = 8.8)
-    Difficulty.NORMAL -> Level(0.0196875, 130.0, 14.8, startSpeed = 9.4)
-    Difficulty.HARD -> Level(0.0215625, 100.0, 16.6, startSpeed = 10.2)
+    Difficulty.EASY -> Level(0.57, 165.0, 13.2, startSpeed = 8.8)
+    Difficulty.NORMAL -> Level(0.63, 130.0, 14.8, startSpeed = 9.4)
+    Difficulty.HARD -> Level(0.69, 100.0, 16.6, startSpeed = 10.2)
 }
 
 const val BASE_SPEED = 9.4
@@ -816,15 +813,12 @@ private object TreeStore {
 
 /** [skipInner] >= 0 leaves out the cells within that many of the centre (the caller already has them). */
 fun treesAround(cx: Int, cz: Int, keep: Double = 0.57, radius: Int = RADIUS, skipInner: Int = -1): List<Tree> {
-    // The developer slider scales every forest source, including Ride mode and the shadow ring.
-    val effectiveKeep = (keep * Tuning.trees.coerceIn(0.0, 1.0)).coerceIn(0.0, 1.0)
-    if (effectiveKeep <= 0.0) return emptyList()
     val side = 2 * radius + 1
-    val trees = ArrayList<Tree>((side * side * effectiveKeep).toInt() + 16)
+    val trees = ArrayList<Tree>((side * side * keep.coerceIn(0.0, 1.0)).toInt() + 16)
     for (i in -radius..radius) for (j in -radius..radius) {
         if (i >= -skipInner && i <= skipInner && j >= -skipInner && j <= skipInner) continue
         val gx = cx + i; val gz = cz + j
-        if (hash(gx, gz) > effectiveKeep) continue
+        if (hash(gx, gz) > keep) continue
         trees += TreeStore.tree(gx, gz) ?: continue
     }
     return trees

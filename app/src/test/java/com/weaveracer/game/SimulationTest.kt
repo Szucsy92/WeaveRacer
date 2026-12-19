@@ -715,7 +715,7 @@ class SimulationTest {
 
     /** The three levels: tree density, how fast the pace grows, and the top pace. */
     @Test fun levelsHaveTheirTreeDensityAndPace() {
-        for ((d, v) in listOf(Difficulty.EASY to doubleArrayOf(0.0178125, 165.0, 13.2, 8.8), Difficulty.NORMAL to doubleArrayOf(0.0196875, 130.0, 14.8, 9.4), Difficulty.HARD to doubleArrayOf(0.0215625, 100.0, 16.6, 10.2))) {
+        for ((d, v) in listOf(Difficulty.EASY to doubleArrayOf(0.57, 165.0, 13.2, 8.8), Difficulty.NORMAL to doubleArrayOf(0.63, 130.0, 14.8, 9.4), Difficulty.HARD to doubleArrayOf(0.69, 100.0, 16.6, 10.2))) {   // (4.0.3: top pace -5 %, a slower climb)
             assertEquals(v[0], levelOf(d).treeGap, eps); assertEquals(v[1], levelOf(d).accel, eps); assertEquals(v[2], levelOf(d).maxSpeed, eps); assertEquals(v[3], levelOf(d).startSpeed, eps)
         }
     }

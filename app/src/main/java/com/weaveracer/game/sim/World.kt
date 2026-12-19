@@ -12,6 +12,9 @@
  * Here too: what a pod rides on ([surface]: ground, the water of a lake, the floor of a tube), where it may not go ([pushOut]: the rock
  * of the ridges and the canyon walls, the tube's glass), whether a tree stands ([worldKeeps]: none in the water, the rock, the tube's way
  * or in front of a ramp; the forest is thinner than the runner's) and what the camera is in ([underwater], [inTunnel]).
+ * 1.5.0: a ridge, and the two ends of a lake's glass tube, are HILLS now ([Hill]): a long hill with a gentle foot (no more slab on the
+ * plain), a cutting that leads into each portal, and the way (the tunnel, the tube) through it. The ground under it is still the plain's
+ * (the pod rides it), the hill is a mesh over it whose outline the pod meets as a bank ([hillPush]); the forest comes up to its foot.
  * Pure Kotlin: WorldTest.
  */
 package com.weaveracer.game.sim
@@ -36,19 +39,35 @@ const val LAKE_DEPTH = 7.0
 /** The glass tube across a lake: its radius, and how far from its axis a pod may go in it (m). */
 const val TUBE_R = 3.6
 const val TUBE_ROOM = 1.6
-/** A ridge: length along its tunnel, half width, height; the tunnel's half width and height (m). */
+/** The tube's axis over the lake's floor (m): the tube is half buried in it (1.5.0; it was 3.0 and the pipe lay on the floor). */
+const val TUBE_AXIS = 1.3
+/** The hills the tube starts and ends in (1.5.0): the roofed part's half length, the cutting beyond it, the half width of the foot, the height, the way's half width and arch (m). */
+const val TUBE_HILL_HALF = 4.0
+const val TUBE_HILL_CUT = 12.0
+const val TUBE_HILL_WIDE = 16.0
+const val TUBE_HILL_H = 9.0
+const val TUBE_WAY = 3.9
+const val TUBE_ARCH = 5.2
+/** A ridge's hill (1.5.0): the length of its tunnel, the half width of its foot, its height, the cutting leading to each portal; the tunnel's half width and height (m). */
 const val RIDGE_LEN = 64.0
-const val RIDGE_HALF = 18.0
+const val RIDGE_HALF = 40.0
 const val RIDGE_H = 13.0
+const val RIDGE_CUT = 34.0
 const val TUNNEL_HALF = 5.5
 const val TUNNEL_H = 7.0
+/** A hill's flank is a bank a pod may ride up to this high (m); above it, it is rock (the pod is stopped, a hard hit crashes it). */
+const val HILL_RIDE = 1.0
 /** A canyon: its length, the half width of its floor between the walls, the walls' thickness and height (m). */
 const val CANYON_LEN = 130.0
 const val CANYON_HALF = 8.0
 const val CANYON_WALL = 9.0
 const val CANYON_H = 17.0
-/** The forest is thinner than the runner's: a pod at 40 m/s needs room (the lattice's share of cells with a tree). */
-const val RIDE_TREES = 0.30
+/**
+ * The forest is thinner than the runner's: a pod at 40 m/s needs room (the lattice's share of cells with a tree). 1.5.0: 0.20 in a grove,
+ * and [forestShare] thins it to [GLADE_MIN] of that in the glades, so there are open stretches to speed over and groves to weave in.
+ */
+const val RIDE_TREES = 0.20
+const val GLADE_MIN = 0.12
 
 enum class Feature { OPEN, LAKE, RIDGE, CANYON }
 
@@ -59,10 +78,63 @@ class Ramp(val x: Double, val z: Double, val dx: Double, val dz: Double)
 class Lake(val x: Double, val z: Double, val r: Double, val level: Double, val tube: Boolean, val dx: Double, val dz: Double) {
     val tubeLen get() = 2 * r + 12
     val ax get() = x - dx * (r + 6); val az get() = z - dz * (r + 6)
+    /** The two hills the tube starts and ends in (1.5.0): its first and last 8 m are their tunnels, so it is dug into the shore's foot. */
+    val hills: List<Hill> = if (!tube) emptyList() else listOf(TUBE_HILL_HALF, 2 * r + 12 - TUBE_HILL_HALF).map { u ->
+        Hill(x - dx * (r + 6) + dx * u, z - dz * (r + 6) + dz * u, dx, dz, TUBE_HILL_HALF, TUBE_HILL_CUT, TUBE_HILL_WIDE, TUBE_HILL_H, TUBE_WAY, TUBE_ARCH, 14.0)
+    }
 }
 
-/** A ridge with a tunnel: its middle, the tunnel's direction (unit), and whether a waterfall pours over its first mouth. */
-class Ridge(val x: Double, val z: Double, val dx: Double, val dz: Double, val falls: Boolean)
+/**
+ * A hill with a way through it (a tunnel, or the start of a lake's tube): its middle (x, z), the way's direction (dx, dz) (unit), the
+ * roofed part's half length [half], the cutting [cut] m long beyond each end of it, the half width of its foot [wide], its height [high],
+ * the way's half width [way] and the height of the arch over it, and [lane], how far past the cutting's end the forest keeps off.
+ * u runs along the way, l across it (positive to the (dz, -dx) side).
+ */
+class Hill(val x: Double, val z: Double, val dx: Double, val dz: Double, val half: Double, val cut: Double, val wide: Double,
+           val high: Double, val way: Double, val arch: Double, val lane: Double) {
+    val reach get() = half + cut
+    /** The crown across: a little wider than the way. */
+    val flat get() = way + 2.5
+    fun along(px: Double, pz: Double) = (px - x) * dx + (pz - z) * dz
+    fun across(px: Double, pz: Double) = (px - x) * dz - (pz - z) * dx
+
+    /** The half width of the foot [u] m along: full over the roofed part, narrowing over the cutting. */
+    fun widthAt(u: Double): Double {
+        val a = abs(u)
+        if (a <= half) return wide
+        val t = ((a - half) / cut).coerceIn(0.0, 1.0)
+        return wide * (1.0 - 0.35 * (t * t * (3 - 2 * t)))
+    }
+
+    /**
+     * How high the hill's surface is over the plain at (u, l): the crown (over the roofed part, a little lower towards its mouths), a
+     * gentle foot, and over the cutting the end runs down to nothing. (The way's own floor is the plain: it is dug out of this.)
+     */
+    fun rise(u: Double, l: Double): Double {
+        val a = abs(u)
+        if (a >= reach) return 0.0
+        val w = widthAt(u)
+        val b = abs(l)
+        if (b >= w) return 0.0
+        val fu = if (a <= half) 1.0 - 0.23 * (a / half) * (a / half)
+        else { val t = (a - half) / cut; 0.77 * (1.0 - t * t * (3 - 2 * t)) }
+        val fl = if (b <= flat) 1.0 - 0.12 * (b / flat) * (b / flat)
+        else { val t = (b - flat) / (w - flat); 0.88 * (1.0 - t * t * (3 - 2 * t)) }
+        return high * fu * fl
+    }
+
+    /** Whether the forest keeps off (u, l): the hill, and the lane in front of each cutting. */
+    fun clears(u: Double, l: Double): Boolean =
+        (abs(u) < reach + 4 && abs(l) < wide + 3) || (abs(u) < reach + lane && abs(l) < way + 4)
+}
+
+/**
+ * A ridge: a hill with a tunnel through it, and whether a waterfall comes down its flank ([fallSide]: which one, -1/+1; [fallU]: where
+ * along it, m from its middle).
+ */
+class Ridge(val x: Double, val z: Double, val dx: Double, val dz: Double, val falls: Boolean, val fallSide: Int = 1, val fallU: Double = 0.0) {
+    val hill = Hill(x, z, dx, dz, RIDGE_LEN / 2, RIDGE_CUT, RIDGE_HALF, RIDGE_H, TUNNEL_HALF, TUNNEL_H, 20.0)
+}
 
 /** A canyon: its middle, its direction (unit), the phase of its winding, and the places (m along it, the side) of its waterfalls. */
 class Canyon(val x: Double, val z: Double, val dx: Double, val dz: Double, val phase: Double, val falls: List<Pair<Double, Int>>) {
@@ -104,7 +176,7 @@ object World {
         }
         // its middle: far enough in that all of it (and the forest it clears round it) stays in this cell, so only this cell ever
         // shapes the ground, the rock and the trees at a point (one look-up)
-        val margin = when (type) { Feature.CANYON -> 84.0; Feature.RIDGE -> 52.0; else -> 54.0 }
+        val margin = when (type) { Feature.CANYON -> 84.0; Feature.RIDGE -> 90.0; Feature.LAKE -> 84.0; else -> 54.0 }
         val cx = x0 + margin + h(911) * (WORLD_CELL - 2 * margin); val cz = z0 + margin + h(912) * (WORLD_CELL - 2 * margin)
         if (type != Feature.OPEN && onCourse(cx, cz, 95.0)) type = Feature.OPEN
         var lake: Lake? = null; var ridge: Ridge? = null; var canyon: Canyon? = null
@@ -113,7 +185,7 @@ object World {
                 val r = 30.0 + h(914) * 18.0
                 lake = Lake(cx, cz, r, hillHeight(cx, cz) - 1.2, h(915) < 0.75, dx, dz)
             }
-            Feature.RIDGE -> ridge = Ridge(cx, cz, dx, dz, h(916) < 0.7)
+            Feature.RIDGE -> ridge = Ridge(cx, cz, dx, dz, h(916) < 0.7, if (h(917) < 0.5) -1 else 1, (h(918) - 0.5) * 40.0)
             Feature.CANYON -> {
                 val falls = ArrayList<Pair<Double, Int>>()
                 if (h(917) < 0.8) falls += (h(918) - 0.5) * CANYON_LEN * 0.5 to (if (h(919) < 0.5) -1 else 1)
@@ -130,7 +202,13 @@ object World {
             val ra = hash(gx + k, gz - k, 933) * 2 * PI
             val r = Ramp(rx, rz, sin(ra), cos(ra))
             val mx = rx + r.dx * RAMP_LEN / 2; val mz = rz + r.dz * RAMP_LEN / 2
-            if (type != Feature.OPEN && hypot(mx - cx, mz - cz) < (if (type == Feature.CANYON) CANYON_LEN / 2 + 30 else 80.0)) continue
+            val nearFeature = when (type) {
+                Feature.CANYON -> hypot(mx - cx, mz - cz) < CANYON_LEN / 2 + 30
+                Feature.RIDGE -> ridge!!.hill.let { hl -> abs(hl.along(mx, mz)) < hl.reach + 25 && abs(hl.across(mx, mz)) < hl.wide + 25 }
+                Feature.LAKE -> hypot(mx - cx, mz - cz) < 95.0
+                Feature.OPEN -> false
+            }
+            if (nearFeature) continue
             if (ramps.any { hypot(it.x - rx, it.z - rz) < 45 }) continue
             if (onCourse(mx, mz, 30.0)) continue
             // whole ramp (and its run-up) inside the cell: only its own cell ever shapes the ground
@@ -256,8 +334,10 @@ object World {
         val c = cellAt(x, z)
         c.ridge?.let { r ->
             if (!r.falls) return@let
-            val (u, l) = ridgeLocal(r, x, z)
-            if (abs(u + RIDGE_LEN / 2 + 0.6) < 1.6 && abs(l) < TUNNEL_HALF + 2.5 && y < groundHeight(x, z) + RIDGE_H) return true
+            // the stream comes down the hill's flank and ends at its foot: the pod rides through its spray there
+            val hl = r.hill
+            val u = hl.along(x, z); val l = hl.across(x, z)
+            if (abs(u - r.fallU) < 3.8 && l * r.fallSide > 0 && abs(abs(l) - (hl.widthAt(u) - 3.0)) < 4.0) return true
         }
         c.canyon?.let { cy ->
             val (u, l) = canyonLocal(cy, x, z)
@@ -280,28 +360,12 @@ object World {
     // ───────── where a pod may not go ─────────
 
     /**
-     * The push that takes a circle at (x, z) of radius [rad], at height [y] (its floor), out of the rock (a ridge outside its tunnel, a
-     * canyon wall) or back inside a tube's glass: (dx, dz), or null when it is free. The normal of the push is the direction of the hit.
+     * The push that takes a circle at (x, z) of radius [rad], at height [y] (its floor), out of the rock (a hill's flank, a canyon wall) or
+     * back inside a hill's way or a tube's glass: (dx, dz), or null when it is free. The normal of the push is the direction of the hit.
      */
     fun pushOut(x: Double, z: Double, y: Double, rad: Double, inTube: Boolean): Pair<Double, Double>? {
         val c = cellAt(x, z)
-        c.ridge?.let { r ->
-            val (u, l) = ridgeLocal(r, x, z)
-            val hu = RIDGE_LEN / 2; val hl = RIDGE_HALF * 0.92
-            if (abs(u) < hu + rad && abs(l) < hl + rad && y < groundHeight(x, z) + RIDGE_H * 0.8) {
-                val inside = abs(u) < hu + rad && abs(l) < TUNNEL_HALF + 0.01
-                if (inside) {
-                    // in the tunnel: its walls
-                    val room = TUNNEL_HALF - rad
-                    if (abs(l) > room && abs(u) < hu) { val d = (room - abs(l)) * sign(l); return Pair(r.dz * d, -r.dx * d) }
-                } else {
-                    // the rock: out the nearest way (the side, or past the end)
-                    val outL = hl + rad - abs(l); val outU = hu + rad - abs(u)
-                    return if (outU < outL) Pair(r.dx * outU * sign(u), r.dz * outU * sign(u))
-                    else { val d = outL * sign(l); Pair(r.dz * d, -r.dx * d) }
-                }
-            }
-        }
+        c.ridge?.let { r -> hillPush(r.hill, x, z, y, rad)?.let { return it } }
         c.canyon?.let { cy ->
             val (u, l) = canyonLocal(cy, x, z)
             if (abs(u) < CANYON_LEN / 2 + rad) {
@@ -317,6 +381,7 @@ object World {
             }
         }
         c.lake?.let { k ->
+            for (h in k.hills) hillPush(h, x, z, y, rad)?.let { return it }
             if (inTube && k.tube) {
                 val (u, l) = tubeLocal(k, x, z)
                 val room = TUBE_ROOM
@@ -328,23 +393,77 @@ object World {
         return null
     }
 
+    /**
+     * Hill [h] against a circle at (x, z), radius [rad], floor at [y]. In the way, while the way's walls are higher than a pod may climb
+     * ([HILL_RIDE]) it is kept inside them. Outside it, the flank is a bank up to [HILL_RIDE] high and rock above: a pod that has reached the
+     * rock (counting its radius along the slope) is taken back down the slope to where it just clears it. A pod over the hill (flying) is free.
+     */
+    private fun hillPush(h: Hill, x: Double, z: Double, y: Double, rad: Double): Pair<Double, Double>? {
+        val u = h.along(x, z); val l = h.across(x, z)
+        val a = abs(u); val b = abs(l)
+        if (a >= h.reach + rad || b >= h.wide + rad) return null
+        val s = sign(l)
+        if (b <= h.way) {
+            if (a < h.reach && b > h.way - rad && h.rise(u, h.way) > HILL_RIDE) {
+                val d = (h.way - rad - b) * s
+                return Pair(h.dz * d, -h.dx * d)
+            }
+            return null
+        }
+        val r0 = h.rise(u, l)
+        if (r0 <= 0.0 && a >= h.reach) return null
+        if (y > groundHeight(x, z) + r0 + 0.3) return null
+        val e = 0.8
+        val gu = (h.rise(u + e, l) - h.rise(u - e, l)) / (2 * e)
+        val gl = (h.rise(u, l + e) - h.rise(u, l - e)) / (2 * e)
+        val g = hypot(gu, gl)
+        val eff = r0 + rad * g
+        if (eff <= HILL_RIDE) return null
+        val du: Double; val dl: Double
+        if (g < 0.03) {
+            // on a crown (only from deep inside the hill, e.g. after a landing): out across, the short way
+            du = 0.0; dl = s * (h.widthAt(u) - b + rad)
+        } else {
+            val step = (eff - HILL_RIDE) / g + 0.02
+            du = -gu / g * step; dl = -gl / g * step
+        }
+        return Pair(h.dx * du + h.dz * dl, h.dz * du - h.dx * dl)
+    }
+
     private fun sign(v: Double) = if (v < 0) -1.0 else 1.0
 
     // ───────── the forest ─────────
 
-    /** Whether a tree stands in the free world: none in the water, on the rock, on the tube's way, on a ramp or its run-up. */
+    /**
+     * Whether a tree stands in the free world: none in the water, on a hill or in front of its portals, on a canyon, on a ramp or its
+     * run-up; and (free ride only) the forest thins out into glades by [forestShare], so there is room to speed.
+     */
     fun keeps(t: Tree): Boolean {
         val x = t.x; val z = t.z
         val c = cellAt(x, z)
-        c.lake?.let { k -> if (hypot(x - k.x, z - k.z) < k.r + 3) return false }
-        c.ridge?.let { r -> val (u, l) = ridgeLocal(r, x, z); if (abs(u) < RIDGE_LEN / 2 + 14 && abs(l) < RIDGE_HALF + 3) return false }
+        c.lake?.let { k ->
+            if (hypot(x - k.x, z - k.z) < k.r + 3) return false
+            for (h in k.hills) if (h.clears(h.along(x, z), h.across(x, z))) return false
+        }
+        c.ridge?.let { r -> val h = r.hill; if (h.clears(h.along(x, z), h.across(x, z))) return false }
         c.canyon?.let { cy -> val (u, l) = canyonLocal(cy, x, z); if (abs(u) < CANYON_LEN / 2 + 16 && abs(l) < CANYON_HALF + CANYON_WALL + 3) return false }
         for (r in c.ramps) {
             val px = x - r.x; val pz = z - r.z
             val u = px * r.dx + pz * r.dz; val l = abs(px * r.dz - pz * r.dx)
             if (u > -28 && u < RAMP_LEN + 30 && l < RAMP_HALF + 4) return false
         }
+        if (!courseMode && hash(floor(x / CELL).toInt(), floor(z / CELL).toInt(), 4411) > forestShare(x, z)) return false
         return true
+    }
+
+    /**
+     * How much of the lattice's trees stand at (x, z), 0..1: a slow pattern of groves (1) and glades ([GLADE_MIN], a few trees left),
+     * about 150-250 m across. Deterministic, so every phone has the same woods.
+     */
+    fun forestShare(x: Double, z: Double): Double {
+        val n = sin(x * 0.0145 + 1.7 * sin(z * 0.0061)) * cos(z * 0.0121 - 1.3 * sin(x * 0.0053))
+        val t = ((n + 0.25) / 0.6).coerceIn(0.0, 1.0)
+        return GLADE_MIN + (1.0 - GLADE_MIN) * t * t * (3 - 2 * t)
     }
 }
 
