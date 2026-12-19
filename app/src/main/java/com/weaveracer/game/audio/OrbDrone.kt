@@ -22,15 +22,15 @@ import kotlin.math.tanh
  */
 object OrbDrone {
     const val SECONDS = 2
-    private const val DRIVE = 3.0   // how hard the soft clip is driven
+    private const val DRIVE = 2.0   // how hard the soft clip is driven (1.7.2: was 3.0; less buzz from the clipping)
     /** Highest level the drone reaches relative to the table's full scale (it sits under the forest, not on top of it). */
-    const val MAX_LEVEL = 0.9f
+    const val MAX_LEVEL = 0.6f   // (1.7.2: was 0.9)
     /** Gap (m) at which it is loudest, and the gap at which it has faded out: beyond it nothing is heard, so at its usual cruise gap (8.5-13 m) it is hardly there (about 12 % at 10 m), and it swells as it comes near. */
     const val NEAR_M = 3.0
     const val FAR_M = 16.0
 
     private val partials = arrayOf(      // Hz, amplitude
-        34.0 to 0.8, 36.0 to 0.76, 52.0 to 0.5, 70.0 to 0.7, 104.0 to 0.8, 140.0 to 0.6, 208.0 to 0.5, 280.0 to 0.3,
+        34.0 to 0.8, 36.0 to 0.76, 52.0 to 0.5, 70.0 to 0.7, 104.0 to 0.65, 140.0 to 0.32, 208.0 to 0.16, 280.0 to 0.06,   // (1.7.2: the upper partials softened)
     )
 
     /** Mono 16-bit PCM at [rate] Hz, [SECONDS] long, peak under 90 % of full scale, and periodic: the sample after the last one is the first one again. */

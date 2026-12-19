@@ -72,14 +72,14 @@ class OrbDroneTest {
         val rate = 44100
         val t = OrbDrone.table(rate)
         val partials = doubleArrayOf(34.0, 36.0, 52.0, 70.0, 104.0, 140.0, 208.0, 280.0)
-        val amps = doubleArrayOf(.8, .76, .5, .7, .8, .6, .5, .3)
-        val sum = amps.sum(); val peak = kotlin.math.tanh(3.0)
+        val amps = doubleArrayOf(.8, .76, .5, .7, .65, .32, .16, .06)
+        val sum = amps.sum(); val peak = kotlin.math.tanh(2.0)
         var worst = 0
         for (i in 0 until t.size step 37) {
             val x = i.toDouble() / rate
             var v = 0.0
             for (j in partials.indices) v += amps[j] * kotlin.math.sin(2 * Math.PI * partials[j] * x) / sum
-            val ref = (kotlin.math.tanh(3.0 * v * (0.85 + 0.15 * kotlin.math.sin(2 * Math.PI * x / 2))) / peak * 0.9 * 32767).toInt()
+            val ref = (kotlin.math.tanh(2.0 * v * (0.85 + 0.15 * kotlin.math.sin(2 * Math.PI * x / 2))) / peak * 0.9 * 32767).toInt()
             worst = maxOf(worst, abs(ref - t[i].toInt()))
         }
         assertTrue("differs by $worst", worst <= 2)

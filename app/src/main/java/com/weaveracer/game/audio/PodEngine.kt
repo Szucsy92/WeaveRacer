@@ -18,16 +18,16 @@ class PodEngine(private val rate: Int) {
         const val TOP_HZ = 132.0      // ...and at the top speed (a boost pushes it over)
         const val GLIDE_S = 0.09      // how quickly the pitch follows
         const val LEVEL_S = 0.25      // and the level
-        const val DETUNE = 1.013      // the right engine against the left one: a slow beat
-        const val GAIN = 5200f        // the engines' loudness at full level (16-bit scale)
-        const val AIR = 2600f         // the air's
+        const val DETUNE = 1.005      // the right engine against the left one: a slow, gentle beat (1.7.2: was 1.013, a wobble that tired the ear)
+        const val GAIN = 3500f        // the engines' loudness at full level (16-bit scale; 1.7.2: was 5200)
+        const val AIR = 2200f         // the air's
     }
-    // a rich wave: a few harmonics through a soft clip (a growl, not a buzz), one cycle
+    // a soft wave: a few weak harmonics through a gentle clip (a warm hum, no growl or buzz; 1.7.2), one cycle
     private val wave = FloatArray(TABLE + 1).also { w ->
         for (i in 0..TABLE) {
             val p = 2 * PI * i / TABLE
-            val v = sin(p) + 0.55 * sin(2 * p + 0.3) + 0.35 * sin(3 * p + 1.1) + 0.22 * sin(5 * p + 0.4) + 0.12 * sin(7 * p + 2.0)
-            w[i] = (tanh(1.6 * v) / tanh(1.6 * 2.24)).toFloat()
+            val v = sin(p) + 0.40 * sin(2 * p + 0.3) + 0.16 * sin(3 * p + 1.1) + 0.06 * sin(5 * p + 0.4) + 0.02 * sin(7 * p + 2.0)
+            w[i] = (tanh(1.0 * v) / tanh(1.0 * 1.64)).toFloat()
         }
     }
     private var ph1 = 0.0; private var ph2 = 0.37
@@ -44,7 +44,7 @@ class PodEngine(private val rate: Int) {
     fun set(speed: Double, on: Boolean) {
         val k = speed.coerceIn(0.0, 1.45)
         targetHz = IDLE_HZ + (TOP_HZ - IDLE_HZ) * k
-        targetLevel = if (on) 0.45 + 0.55 * k.coerceAtMost(1.0) else 0.0
+        targetLevel = if (on) 0.28 + 0.45 * k.coerceAtMost(1.0) else 0.0   // (1.7.2: quieter at a standstill and rising less)
         targetAir = if (on) k * k else 0.0
         airCut = (0.02 + 0.10 * k).toFloat().coerceAtMost(0.16f)
     }
@@ -70,8 +70,8 @@ class PodEngine(private val rate: Int) {
             val nz = (seed and 0xffff) / 32768f - 1f
             lpL += airCut * (nz - lpL); lpR += airCut * 0.9f * (nz - lpR)
             val lv = level.toFloat(); val av = air.toFloat()
-            l[i] += (e1 * 0.75f + e2 * 0.35f) * lv * GAIN + lpL * av * AIR * 3f
-            r[i] += (e2 * 0.75f + e1 * 0.35f) * lv * GAIN + lpR * av * AIR * 3f
+            l[i] += (e1 * 0.85f + e2 * 0.2f) * lv * GAIN + lpL * av * AIR * 3f
+            r[i] += (e2 * 0.85f + e1 * 0.2f) * lv * GAIN + lpR * av * AIR * 3f
         }
     }
 }
