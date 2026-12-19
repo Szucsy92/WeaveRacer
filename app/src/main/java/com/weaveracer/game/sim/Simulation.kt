@@ -439,10 +439,10 @@ class Level(val treeGap: Double, val accel: Double, val maxSpeed: Double, val st
 fun levelOf(d: Difficulty) = when (d) {
     // (4.0.3: the top pace -5 % and a slower climb, the start paces kept: Easy 13.8 / 155, Normal 15.6 / 120, Hard 17.5 / 90 before - at 17.5 m/s, 22.75
     // with the Boost, the Hard runs ended on 5 hits and the orb had little room to find a way)
-    // Keep one eighth of the original tree density on every difficulty.
-    Difficulty.EASY -> Level(0.07125, 165.0, 13.2, startSpeed = 8.8)
-    Difficulty.NORMAL -> Level(0.07875, 130.0, 14.8, startSpeed = 9.4)
-    Difficulty.HARD -> Level(0.08625, 100.0, 16.6, startSpeed = 10.2)
+    // Keep one sixteenth of the original tree density on every difficulty.
+    Difficulty.EASY -> Level(0.035625, 165.0, 13.2, startSpeed = 8.8)
+    Difficulty.NORMAL -> Level(0.039375, 130.0, 14.8, startSpeed = 9.4)
+    Difficulty.HARD -> Level(0.043125, 100.0, 16.6, startSpeed = 10.2)
 }
 
 const val BASE_SPEED = 9.4
