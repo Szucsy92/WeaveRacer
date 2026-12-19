@@ -235,4 +235,17 @@ class WorldTest {
         assertTrue("highest $hi", hi >= 0.99)
         assertTrue("mean ${sum / n}", sum / n in 0.25..0.75)
     }
+
+    @Test fun theTreeSliderThinsTheForestDownToNothing() {
+        try {
+            val full = treesAround(0, 0, RIDE_TREES).size
+            Tuning.trees = 0.5
+            val half = treesAround(0, 0, RIDE_TREES).size
+            Tuning.trees = 0.0
+            val none = treesAround(0, 0, RIDE_TREES).size
+            assertTrue("full $full", full > 100)
+            assertTrue("half $half of $full", half < full * 0.65 && half > full * 0.35)
+            assertEquals(0, none)
+        } finally { Tuning.trees = 1.0 }
+    }
 }

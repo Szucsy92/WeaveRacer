@@ -1,7 +1,7 @@
 /*
  * Weave Racer - RaceTest.kt
  * The Race mode (sim/Race.kt): the course is closed and smooth, its corridor is clear of trunks, a bot driving it in the real forest
- * finishes the race on every level, a pad boosts, a trunk ahead is a crash that costs speed, and the clock formats.
+ * finishes the race on every level, a pad boosts, a trunk guides the pod along itself (1.7.0: nothing stops it or throws it back), and the clock formats.
  */
 package com.weaveracer.game
 
@@ -108,7 +108,7 @@ class RaceTest {
         s.trees = listOf(t)
         s.race.vx = fx * 30; s.race.vz = fz * 30
         var crashed = false
-        repeat(60) { stepSimulation(s, 0.0, 1.0 / 60); if (s.race.crashes > 0 && !crashed) { crashed = true; assertTrue("speed ${s.race.speed}", s.race.speed < 20.0) } }   // (head-on: it is thrown back at 0.3 of its speed since 1.5.0)
+        repeat(60) { stepSimulation(s, 0.0, 1.0 / 60); if (s.race.crashes > 0 && !crashed) { crashed = true; assertTrue("speed ${s.race.speed}", s.race.speed < 20.0) } }   // (head-on: the speed into the trunk is gone; since 1.7.0 nothing comes back, the pod turns along the bark and runs on)
         assertTrue(crashed)
         assertEquals(1, s.hits)
         assertTrue(s.impact > 0 || s.race.crashes == 1)
@@ -158,7 +158,7 @@ class RaceTest {
     }
 
     @Test fun aGrazeOfATrunkIsASlide() {
-        // 1.5.0: a graze (a trunk touched at a few m/s into it) is no bounce: the speed along the bark is kept, nothing comes back, no crash
+        // a graze (a trunk touched at a few m/s into it) is a slide: the speed along the bark is kept, nothing comes back, no crash
         val s = race(Difficulty.NORMAL)
         s.phase = Phase.RUNNING; s.race.countdown = 0.0
         val fx = -sin(s.heading); val fz = -cos(s.heading)
@@ -195,6 +195,27 @@ class RaceTest {
         // and it turns at the runner's rate: 1.5 rad/s at full steering (1.5 s: 2.25 rad, less what the air took)
         val turned = abs(h0 - s.heading)
         assertTrue("turned $turned rad", turned > 1.6 && turned < 2.3)
+    }
+
+    @Test fun aTrunkGuidesThePodAlongItselfAndNothingThrowsItBack() {
+        // 1.7.0, wall-guided: even dead-on, the pod does not stand against the trunk or fly back from it: the nose swings along the bark and it runs on
+        val s = race(Difficulty.NORMAL)
+        s.phase = Phase.RUNNING; s.race.countdown = 0.0
+        val fx = -sin(s.heading); val fz = -cos(s.heading)
+        val t = Tree(s.x + fx * 20, s.z + fz * 20, 1.0, "t")
+        s.trees = listOf(t)
+        s.race.vx = fx * 30; s.race.vz = fz * 30
+        val x0 = s.x; val z0 = s.z
+        var backMost = 0.0
+        repeat(60 * 3) {
+            stepSimulation(s, 0.0, 1.0 / 60)
+            backMost = max(backMost, -((s.x - x0) * fx + (s.z - z0) * fz))   // how far back of where it started it ever was
+        }
+        assertTrue("thrown back $backMost m", backMost < 0.5)
+        assertTrue("speed ${s.race.speed}", s.race.speed > 6.0)
+        val (ax, az) = t.collisionRadii
+        assertTrue("in the trunk", hypot(s.x - t.x, s.z - t.z) >= (ax + az) / 2 + POD_RADIUS - 1e-6)
+        assertTrue("it went round: ${hypot(s.x - t.x, s.z - t.z)} m from the trunk", hypot(s.x - t.x, s.z - t.z) > 3.0)
     }
 
     @Test fun aPadBoosts() {

@@ -2033,7 +2033,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
     // ---- the Race mode: the course and the pod (0.1.0) ----
     /**
-     * The course as lights: a faint continuous edge glow on both sides (a running wave of brightness sweeps along it, ahead
+     * The course as lights: a clear continuous edge glow on both sides (a running wave of brightness sweeps along it, ahead
      * of the pod, so the speed is felt), the start line and the boost pads as glowing patches on the ground, and the pod itself: its two
      * engines ahead (their exhaust glowing, orange and bigger while boosting), the crackling beam between them and the cables back to the cockpit.
      */
@@ -2052,8 +2052,11 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val wave = .75 + .25 * smoothRange(sin(arc * .06 - t * 7.0), .2, 1.0)
             for (side in -1..1 step 2) {
                 val px = tr.xs[i] + rx * side * RACE_EDGE; val pz = tr.zs[i] + rz * side * RACE_EDGE
-                val g = groundHeight(px, pz); val py = g + .35
-                bRace.add(px, py, pz, 3.4, 2.2, if (side < 0) Palette.raceLeft else Palette.raceRight, .16 * wave, py - g)
+                val g = groundHeight(px, pz); val py = g + .45
+                // (1.7.1: the strip was too faint at .16; a stronger, a little taller glow, plus a small bright core line along it)
+                val c = if (side < 0) Palette.raceLeft else Palette.raceRight
+                bRace.add(px, py, pz, 3.8, 3.0, c, RACE_GLOW_ALPHA * wave, py - g)
+                bRace.add(px, py, pz, 1.6, 1.0, c, RACE_GLOW_ALPHA * .7 * wave, py - g)
             }
         }
         // the start line across the course (a row of white patches), if it is near

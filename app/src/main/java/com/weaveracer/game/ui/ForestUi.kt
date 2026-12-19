@@ -1187,13 +1187,14 @@ private fun DeveloperBlock(s: Settings, a: Actions) {
         DevSlider("Survive gates", s.dev.surviveGates) { a.setDev("survivegates", it) }
         DevSlider("Black holes", s.dev.blackHoles) { a.setDev("blackholes", it) }
         DevSlider("Secrets", s.dev.secrets) { a.setDev("secrets", it) }
+        DevSlider("Trees", s.dev.trees, max = 100f) { a.setDev("trees", it) }
         Text("Follow orb", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
         ColourSlider("Colour", s.dev.followColour) { a.setDev("followcolour", it) }
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
             Text(
                 "Reset to default", color = Muted, fontSize = 11.sp,
                 modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable {
-                    for (k in listOf("freezer", "ghost", "shockwave", "boost", "survivegates", "blackholes", "secrets")) a.setDev(k, 100f)
+                    for (k in listOf("freezer", "ghost", "shockwave", "boost", "survivegates", "blackholes", "secrets", "trees")) a.setDev(k, 100f)
                     a.setDev("daygates", DEFAULT_DAY_GATES)
                     a.setDev("followcolour", OrbColour.DEFAULT)
                 }.padding(horizontal = 8.dp, vertical = 6.dp),

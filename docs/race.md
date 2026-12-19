@@ -17,10 +17,8 @@ length, 12 m long and 5.2 m wide.
 - Steering turns the pod at up to 1.5 rad/s (the runner's own rate). On the ground its velocity is its heading at once (1.6.0: no grip, no drift, nothing lost in a turn); in the air it flies on the way it was going (`RACE_GRIP`).
 - One body meets the trunks and the rock (1.3.1): the orb, a sphere of `POD_RADIUS` 0.9 m (the drawn orb is 0.85 m, plus its glass). Nothing sticks out of it.
   (Before 1.3.1 the pod still had the old three-body shape: the cockpit and two engines 4.2 m ahead and 1.35 m aside, so trunks were hit
-  well before the orb touched them, and the orb was shoved about by things nobody could see.) A trunk does not catch it, it throws it off like a ball (1.3.2, `podCrash`): the speed along the bark is kept whole, the speed into it comes back as
-  `TREE_BOUNCE` 0.6 of itself, and the nose swings 0.25 of the way (at most 0.2 rad) to the new way. A glance at the trunk
-  costs a few per cent of the speed, only a head-on hit costs much. From `TREE_FX_MIN` 2.5 m/s into the trunk on, the touch is felt as in Woodland: the orb slides
-  apart in glitch (`foCaughtT`) and the lens kicks after it (`foKick`); over 6 m/s it also counts as a crash (camera kick, buzz, the dazed music).
+  well before the orb touched them, and the orb was shoved about by things nobody could see.) Since 1.7.0 a trunk does not stop it or throw it back (`podCrash`, `slideAlong`): the speed into the bark is taken out, all the speed along it is kept, and the nose swings along the bark (`WALL_GUIDE`), so the pod runs on round the trunk. From `TREE_GLITCH_MIN` 8 m/s into the trunk on, the touch is felt as in Woodland: the orb slides
+  apart in glitch (`foCaughtT`) and the lens kicks after it (`foKick`); over `TREE_CRASH` 14 m/s it also counts as a crash (camera kick, buzz; no speed is lost).
   The rock and the tube's glass keep its middle `POD_RADIUS + POD_ROCK_MARGIN` away. No hit ends the race.
 - Substeps at 240 Hz (it is fast and the trunks are thin).
 
@@ -63,3 +61,4 @@ the record and the fastest lap (kept in the settings store: `race_best_ms`, `rac
 More courses, a pod model (they are drawn as light), damage, braking (the pod always thrusts), a minimap, pod-to-pod collisions.
 
 - Since 1.6.0 the pod moves like the Woodland runner: on the ground its way is its heading, at once (no drift, no sideways speed; `podPhysics`), turning at the runner's rate (`RACE_TURN` = `FREEROAM_TURN`). Only in the air does it fly on the way it was going. The fog is pushed out by the chase camera's distance and a little more (`GameRenderer.racePush`), so the view ahead of the orb is as long as the runner's, and a bit longer.
+- Rock (a hill's flank, a canyon wall) and the tube's glass guide the pod the same way (1.7.0): it slides along them. The developer settings have a Trees slider (100 % as built .. 0 %).

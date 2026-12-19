@@ -45,6 +45,8 @@ data class DevTuning(
     val surviveGates: Float = 100f,
     val blackHoles: Float = 100f,
     val secrets: Float = 100f,
+    /** Tree occurrence as a share of the forest as built (100 = as it is, 0 = no trees). */
+    val trees: Float = 100f,
     val followColour: Float = 0f,
 )
 
@@ -141,6 +143,7 @@ class SettingsRepo(private val context: Context) {
                 freezer = p[devKey("freezer")] ?: 100f, ghost = p[devKey("ghost")] ?: 100f,
                 shockwave = p[devKey("shockwave")] ?: 100f, boost = p[devKey("boost")] ?: 100f, dayGates = p[devKey("daygates")] ?: DEFAULT_DAY_GATES, surviveGates = p[devKey("survivegates")] ?: 100f,
                 blackHoles = p[devKey("blackholes")] ?: 100f, secrets = p[devKey("secrets")] ?: 100f,
+                trees = (p[devKey("trees")] ?: 100f).coerceIn(0f, 100f),
                 followColour = (p[devKey("followcolour")] ?: 0f).coerceIn(0f, 100f),
             ),
             best = p[K.best] ?: 0,

@@ -420,6 +420,8 @@ object Tuning {
     @Volatile var surviveGates = 1.0
     @Volatile var blackHoles = 1.0
     @Volatile var secrets = 1.0
+    /** Share of the forest's density: 1 = as built, 0 = no trees (the developer slider; every forest source: the woods, the free ride, the shadow ring). */
+    @Volatile var trees = 1.0
 }
 
 const val HOLE_CELL = 220
@@ -814,12 +816,15 @@ private object TreeStore {
 
 /** [skipInner] >= 0 leaves out the cells within that many of the centre (the caller already has them). */
 fun treesAround(cx: Int, cz: Int, keep: Double = 0.57, radius: Int = RADIUS, skipInner: Int = -1): List<Tree> {
+    // The developer slider scales every forest source, including the free ride and the shadow ring.
+    val effectiveKeep = (keep * Tuning.trees.coerceIn(0.0, 1.0)).coerceIn(0.0, 1.0)
+    if (effectiveKeep <= 0.0) return emptyList()
     val side = 2 * radius + 1
-    val trees = ArrayList<Tree>((side * side * keep.coerceIn(0.0, 1.0)).toInt() + 16)
+    val trees = ArrayList<Tree>((side * side * effectiveKeep).toInt() + 16)
     for (i in -radius..radius) for (j in -radius..radius) {
         if (i >= -skipInner && i <= skipInner && j >= -skipInner && j <= skipInner) continue
         val gx = cx + i; val gz = cz + j
-        if (hash(gx, gz) > keep) continue
+        if (hash(gx, gz) > effectiveKeep) continue
         trees += TreeStore.tree(gx, gz) ?: continue
     }
     return trees

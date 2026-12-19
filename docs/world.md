@@ -9,6 +9,6 @@
 - **Lakes.** A basin under a water surface the pod skims over. Some have a glass tube on the bottom with rings, half buried in the floor and starting and ending in a small hill each (`Lake.hills`): the pod enters at one shore, rides under water (blue fog, dim light) and comes up at the other.
 - **Pod height.** `RaceState.y/vy`: on the ground it follows the surface, off a crest or a ramp it flies (gravity 20 m/s², less steering, thrust and grip in the air), landings are recorded for the camera dip and a buzz.
 - **Race mode.** The course race places the course in the same world and keeps features off the track (`World.useCourse`).
-- **Trees.** `RIDE_TREES` (0.20) of the woods' density in a grove, thinned to `GLADE_MIN` of that in glades by `World.forestShare` (free ride only); none on hills, water or ramps. A trunk is a soft bounce: see `TREE_BOUNCE` and friends in Race.kt.
+- **Trees.** `RIDE_TREES` (0.20) of the woods' density in a grove, thinned to `GLADE_MIN` of that in glades by `World.forestShare` (free ride only); none on hills, water or ramps. A trunk guides the pod along itself (`slideAlong`, Race.kt); the developer settings' Trees slider scales the density from 100 % down to 0.
 
 Not yet: a race through the open world (checkpoints), challenges on a given track at any time.
