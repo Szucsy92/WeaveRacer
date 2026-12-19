@@ -14,9 +14,11 @@ length, 12 m long and 5.2 m wide.
   drift, and 55 % of the sideways speed is lost (never more than the top speed is kept).
 - One body meets the trunks and the rock (1.3.1): the orb, a sphere of `POD_RADIUS` 0.9 m (the drawn orb is 0.85 m, plus its glass). Nothing sticks out of it.
   (Before 1.3.1 the pod still had the old three-body shape: the cockpit and two engines 4.2 m ahead and 1.35 m aside, so trunks were hit
-  well before the orb touched them, and the orb was shoved about by things nobody could see.) A trunk pushes it out; the speed into it is
-  reflected softly; a hit at over 6 m/s into it is a crash: a third of the speed is left, the camera kicks, the phone buzzes, the music is
-  dazed (as in the runner). The rock and the tube's glass keep its middle `POD_RADIUS + POD_ROCK_MARGIN` away. No hit ends the race.
+  well before the orb touched them, and the orb was shoved about by things nobody could see.) A trunk does not catch it, it throws it off like a ball (1.3.2, `podCrash`): the speed along the bark is kept whole, the speed into it comes back as
+  `TREE_BOUNCE` 0.6 of itself, and the nose swings 0.6 of the way (at most 0.5 rad) to the new way, so the grip does not pull it back in. A glance at the trunk
+  costs a few per cent of the speed, only a head-on hit costs much. From `TREE_FX_MIN` 2.5 m/s into the trunk on, the touch is felt as in Woodland: the orb slides
+  apart in glitch (`foCaughtT`) and the lens kicks after it (`foKick`); over 6 m/s it also counts as a crash (camera kick, buzz, the dazed music).
+  The rock and the tube's glass keep its middle `POD_RADIUS + POD_ROCK_MARGIN` away. No hit ends the race.
 - Substeps at 240 Hz (it is fast and the trunks are thin).
 
 ## The race

@@ -1155,7 +1155,8 @@ fun stepSimulation(s: Simulation, steering: Double, delta: Double) {
         // formed again: now the lens kicks (and its sound) and it scurries off, farther than a near catch would send it
         if (s.foCaughtT >= FOLLOW_CATCH_FX) {
             s.foCaughtT = -1.0
-            s.foKick = 0.0; s.foCool = FOLLOW_CATCH_RUN + FOLLOW_CATCH_COOLDOWN   // one lens kick: no near-catch kick while it scurries off
+            if (!s.mode.pod) s.foKick = 0.0   // (the pod modes kick the lens together with the glitch, see podTouchFx)
+            s.foCool = FOLLOW_CATCH_RUN + FOLLOW_CATCH_COOLDOWN   // one lens kick: no near-catch kick while it scurries off
             s.foRunT = FOLLOW_CATCH_RUN
             s.foBoost = max(s.foBoost, 0.30)
         }

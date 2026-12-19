@@ -107,7 +107,7 @@ class RaceTest {
         s.trees = listOf(t)
         s.race.vx = fx * 30; s.race.vz = fz * 30
         var crashed = false
-        repeat(60) { stepSimulation(s, 0.0, 1.0 / 60); if (s.race.crashes > 0 && !crashed) { crashed = true; assertTrue("speed ${s.race.speed}", s.race.speed < 15.0) } }
+        repeat(60) { stepSimulation(s, 0.0, 1.0 / 60); if (s.race.crashes > 0 && !crashed) { crashed = true; assertTrue("speed ${s.race.speed}", s.race.speed < 20.0) } }   // (head-on: it is thrown back at 0.6 of its speed)
         assertTrue(crashed)
         assertEquals(1, s.hits)
         assertTrue(s.impact > 0 || s.race.crashes == 1)
@@ -128,6 +128,32 @@ class RaceTest {
         repeat(60) { stepSimulation(s, 0.0, 1.0 / 60) }
         assertEquals("a pass with room to spare is no crash", 0, s.race.crashes)
         assertTrue("speed ${s.race.speed}", s.race.speed > 28.0)
+    }
+
+    @Test fun aTrunkThrowsTheOrbOffAndAGlanceCostsLittle() {
+        // 1.3.2: a glancing touch keeps nearly all the speed, glitches the orb and kicks the lens, and the orb leaves the trunk (no catching, no second hit)
+        val s = race(Difficulty.NORMAL)
+        s.phase = Phase.RUNNING; s.race.countdown = 0.0
+        val fx = -sin(s.heading); val fz = -cos(s.heading)
+        val rx = cos(s.heading); val rz = -sin(s.heading)
+        val t = Tree(s.x + fx * 20, s.z + fz * 20, 1.0, "t")
+        s.trees = listOf(t)
+        val (ax, az) = t.collisionRadii
+        val lat = ((ax + az) / 2 + POD_RADIUS) * 0.9   // the trunk is just inside its reach, to the pod's right
+        s.x -= rx * lat; s.z -= rz * lat
+        s.race.vx = fx * 30; s.race.vz = fz * 30
+        var glitched = false; var kicked = false
+        repeat(90) {
+            stepSimulation(s, 0.0, 1.0 / 60)
+            if (s.foCaughtT >= 0.0) glitched = true
+            if (s.foKick >= 0.0) kicked = true
+        }
+        assertTrue("the orb glitched", glitched)
+        assertTrue("the lens kicked", kicked)
+        assertTrue("speed ${s.race.speed}", s.race.speed > 24.0)
+        assertTrue("one touch, not a string of hits: ${s.hits}", s.hits <= 1)
+        val d = hypot(s.x - t.x, s.z - t.z)
+        assertTrue("out of the trunk: $d", d >= (ax + az) / 2 + POD_RADIUS - 1e-6)
     }
 
     @Test fun aPadBoosts() {

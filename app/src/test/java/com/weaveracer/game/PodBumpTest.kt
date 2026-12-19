@@ -57,6 +57,7 @@ class PodBumpTest {
         }
         assertTrue("rammed from behind: hurt", s.race.hurt > 0.0)
         assertTrue("the catch has started", s.foCaughtT >= 0.0)
+        assertTrue("and the lens kicks with the glitch", s.foKick >= 0.0)
     }
 
     @Test fun aSoftTouchIsNoHit() {
