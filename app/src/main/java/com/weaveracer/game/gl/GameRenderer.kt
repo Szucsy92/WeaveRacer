@@ -40,6 +40,10 @@ import kotlin.math.tan
 class GameRenderer(private val context: Context, private val engine: GameEngine) : GLSurfaceView.Renderer {
     private companion object {
         const val XRAY_ALPHA = 0.85f   // the alpha of the see-through copy of an orb during the Ghost (its strength: ghostXray)
+        const val RIVAL_ORB_SIZE = .85     // a rival orb's radius (m): the Follow orb's sphere (.462) was made for a runner; at race speed a rival has to read from afar
+        const val RIVAL_ORB_LIFT = 1.0     // its centre over the surface (m)
+        const val RIVAL_ORB_BOB = .14      // how far it rises and sinks (m)
+        const val RIVAL_SEE = 150.0        // beyond this the rival is not drawn (m)
         const val ORB_SLICES = 2      // a caught Follow orb slides apart into two: a green one to the left and a purple one to the right
         const val CROWN_NEAR_SUBDIVISIONS = 2     // same canopy detail as the web build, close to the runner
         const val CROWN_FAR_SUBDIVISIONS = 2      // same detail at every distance: avoids a visible LOD silhouette seam
@@ -1496,7 +1500,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private fun drawFlowOrbsPass(e: GameEngine, fadeMul: Float) {
         val sim = e.sim
         val follow = followOrbShown(sim)      // the red orb of the Follow mode: the same sphere, red
-        var any = follow
+        val rivals = sim.mode.pod && sim.rivals.isNotEmpty()   // the pods of the race are orbs like the Follow orb (below)
+        var any = follow || rivals
         for (o in e.orbs) if (o.taken == null || pickupK(sim, o) < 1.0) { any = true; break }
         if (!any) return
         val p = orbProg
@@ -1550,6 +1555,17 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 u1(p, "uFade", fadeMul); u1(p, "uInk", 0f)
             }
         }
+        if (rivals) for (rv in sim.rivals) {
+            if (hypot(rv.x - sim.x, rv.z - sim.z) > RIVAL_SEE) continue
+            // the Follow orb's own look in the rival's colour: glass, lemon ripples, black ink; boosting it swells; one that is out is faint
+            u3(p, "uColor", keepHue(rivalColour(rv))); u3(p, "uVeil", keepHue(Palette.followVeil))
+            u1(p, "uInk", 1f)
+            u1(p, "uFade", (if (rv.out) .3f else 1f) * fadeMul)
+            val oy = rivalOrbY(rv)
+            place(parent, rv.x, oy, rv.z, 0.0, 0.0, 0.0, RIVAL_ORB_SIZE * (if (rv.race.turbo > 0) 1.2 else 1.0))
+            uploadOne(orbMesh(rv.x, oy, rv.z), parent)
+        }
+        u1(p, "uFade", fadeMul); u1(p, "uInk", 0f)
         GL.glDisable(GL.GL_CULL_FACE); GL.glDepthMask(true); GL.glDisable(GL.GL_BLEND)
         GL.glUseProgram(litProg)   // the code that follows sets litProg's uniforms without binding it again
     }
@@ -2029,30 +2045,33 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val bx = s.x + fx * (POD_ENGINE_AHEAD - .2) + rx * l; val bz = s.z + fz * (POD_ENGINE_AHEAD - .2) + rz * l
             bRace.add(bx, y + jit, bz, .32, .32, Palette.raceBeam, .55 + .3 * sin(t * 61 + b))
         }
-        // the rivals (the computer pods, the other players): the same pod in light, its engines in its own colour, its cockpit a glow
+        // the rivals (the computer pods, the other players) are orbs now, like the Follow orb of Woodland Weave Run: the glass sphere is
+        // drawn by drawFlowOrbsPass, its halo by buildOrbHalos; here only the comet tail of light it leaves behind (orange while boosting)
         for (rv in s.rivals) {
-            if (hypot(rv.x - s.x, rv.z - s.z) > 150.0) continue
-            val col = Palette.rivalColours[rv.spec.colour.mod(Palette.rivalColours.size)]
-            val gfx = -sin(rv.heading); val gfz = -cos(rv.heading); val grx = cos(rv.heading); val grz = -sin(rv.heading)
-            val gy = rv.race.y + .85
-            val k = (rv.race.speed / raceTop(s.difficulty)).coerceIn(0.0, 1.4)
+            if (hypot(rv.x - s.x, rv.z - s.z) > RIVAL_SEE) continue
+            val col = rivalColour(rv)
             val dim = if (rv.out) .3 else 1.0
-            bRace.add(rv.x, gy + .1, rv.z, .9, .7, Palette.raceBody, .35 * dim)   // the cockpit
-            for (side in -1..1 step 2) {
-                val ex = rv.x + gfx * POD_ENGINE_AHEAD + grx * side * POD_ENGINE_SIDE; val ez = rv.z + gfz * POD_ENGINE_AHEAD + grz * side * POD_ENGINE_SIDE
-                bRace.add(ex, gy, ez, 1.5, .9, Palette.raceBody, .25 * dim)
-                val flick = .85 + .15 * sin(t * 53 + side * 2.1 + rv.spec.slot)
-                val size = (.9 + .4 * k + (if (rv.race.turbo > 0) .5 else 0.0)) * flick
-                bRace.add(ex - gfx * .9, gy, ez - gfz * .9, size, size, if (rv.race.turbo > 0) Palette.raceTurbo else col, (.6 + .3 * k) * flick * dim)
-                bRace.add(ex + gfx * 1.2, gy, ez + gfz * 1.2, .5, .5, Palette.raceCore, .35 * dim)
-            }
-            for (b in 0..4) {
-                val l = (b / 4.0 * 2 - 1) * POD_ENGINE_SIDE
-                val bx = rv.x + gfx * (POD_ENGINE_AHEAD - .2) + grx * l; val bz = rv.z + gfz * (POD_ENGINE_AHEAD - .2) + grz * l
-                bRace.add(bx, gy + sin(t * 47 + b * 1.7 + rv.spec.slot) * .07, bz, .3, .3, col, (.45 + .3 * sin(t * 61 + b)) * dim)
+            val k = (rv.race.speed / raceTop(s.difficulty)).coerceIn(0.0, 1.4)
+            val turbo = rv.race.turbo > 0
+            val sp = hypot(rv.race.vx, rv.race.vz)
+            val bx = if (sp > 1.0) -rv.race.vx / sp else sin(rv.heading)      // the way back: against its velocity (a drift trails sideways), else its heading
+            val bz = if (sp > 1.0) -rv.race.vz / sp else cos(rv.heading)
+            val oy = rivalOrbY(rv)
+            for (c in 1..6) {
+                val f = c / 6.0
+                val d = c * (.7 + 1.3 * k + (if (turbo) .8 else 0.0))
+                val size = RIVAL_ORB_SIZE * (if (turbo) 1.5 else 1.15) * (1.0 - .65 * f)
+                val flick = .85 + .15 * sin(t * 53 + c * 1.9 + rv.spec.slot)
+                bRace.add(rv.x + bx * d, oy - .12 * f, rv.z + bz * d, size, size, if (turbo) Palette.raceTurbo else col, (.55 * (1.0 - f) + .08) * flick * dim)
             }
         }
     }
+
+    // ---- the rivals as orbs (the Follow orb's look: glass, ripples, black ink, halo) ----
+    /** The glass colour of a rival: its own colour from the palette, told apart by slot as the engines were. */
+    private fun rivalColour(rv: Rival) = Palette.rivalColours[rv.spec.colour.mod(Palette.rivalColours.size)]
+    /** The orb's centre above the ground: it rides the surface the pod rode, bobbing a little (each its own phase) like the Follow orb. */
+    private fun rivalOrbY(rv: Rival) = rv.race.y + RIVAL_ORB_LIFT + sin(animT * Visuals.OrbSphere.FOLLOW_BOB_SPEED + rv.spec.slot * 1.7) * RIVAL_ORB_BOB
 
     // ---- relics (spore spiral, fairy ring) ----
     private val fp = DoubleArray(3)   // scratch: a fairy-ring sphere's position
@@ -2473,6 +2492,13 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             bOrbHalo.add(o.p.x, py, o.p.z, v.SIZE, v.SIZE, keepHue(orbColor(o.p.type)), v.ALPHA * (1.0 - dayLevel * v.DAY_DIM), v.HEIGHT)
         }
         val fs = e.sim
+        if (fs.mode.pod) for (rv in fs.rivals) {   // the rivals' orbs glow like the Follow orb: a steady halo in their colour, swelling while boosting
+            if (hypot(rv.x - fs.x, rv.z - fs.z) > RIVAL_SEE) continue
+            val oy = rivalOrbY(rv)
+            val big = if (rv.race.turbo > 0) 1.35 else 1.0
+            val sz = v.SIZE * (RIVAL_ORB_SIZE / Visuals.OrbSphere.SIZE) * .75 * big
+            bOrbHalo.add(rv.x, oy, rv.z, sz, sz, keepHue(if (rv.race.turbo > 0) Palette.raceTurbo else rivalColour(rv)), v.ALPHA * (1.0 - dayLevel * v.DAY_DIM) * (if (rv.out) .3 else 1.0), (oy - groundHeight(rv.x, rv.z)))
+        }
         if (followOrbShown(fs)) {
             val py = followOrbY(fs)
             val ck = orbCatchK(fs)

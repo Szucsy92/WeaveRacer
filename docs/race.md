@@ -37,6 +37,7 @@ the record and the fastest lap (kept in the settings store: `race_best_ms`, `rac
 - Computer pods (`aiField`): 3 in single player, skill round the difficulty (0.62 / 0.74 / 0.86, spread +-); top speed x (0.90 + 0.12 skill)
   of the player's; they follow a line that wanders across the course (`lane`) and steer at a point ahead of it (`autoSteer`); they
   never touch the trunks. When the player's race is over, the ones still racing run on at once to their finish (`finishAiRivals`).
+- Since 1.1.0 the rivals are drawn as orbs, not pods: the Follow orb's glass sphere (ripples, ink, halo) in the rival's own colour, `RIVAL_ORB_SIZE` .85 m, with a comet tail of light. Their motion is unchanged.
 - Remote pods: see `docs/multiplayer.md`.
 - Standings: finished pods by time, then by how far round (`RaceState.progress`), the ones out last. The pods pass through each other.
 
