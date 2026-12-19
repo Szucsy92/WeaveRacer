@@ -223,11 +223,14 @@ interface PodBody {
     val race: RaceState
 }
 
+/** How many colours an orb can have (the player's choice, sent to the others in a race with friends; see ui.OrbChoice). */
+const val ORB_COLOURS = 5
+
 enum class RivalKind { AI, REMOTE }
 
 /**
  * Who races besides the player: an id (a remote player's device id, or "ai1".."ai7"), a name, the place on the grid ([slot], 0 = the
- * front left), the colour of its engines ([colour], an index into the palette's rival colours) and, for a computer pod, how good it is
+ * front left), the colour of its orb ([colour], 0 until [ORB_COLOURS]) and, for a computer pod, how good it is
  * ([skill], 0..1: its top speed share and how cleanly it takes the corners).
  */
 data class RivalSpec(val id: String, val name: String, val kind: RivalKind, val slot: Int, val colour: Int, val skill: Double = 0.8)
@@ -286,12 +289,14 @@ fun placeOnGrid(s: Simulation) {
 }
 
 /** A field of [n] computer pods (1..7) behind the player (slot 0): a spread of skill round the difficulty, all different colours. */
-fun aiField(n: Int, d: Difficulty): List<RivalSpec> {
+fun aiField(n: Int, d: Difficulty, avoid: Int = -1): List<RivalSpec> {
+    // the orbs' colours: the player's own one is left out, so the computer orbs are never mistaken for it
+    val free = (0 until ORB_COLOURS).filter { it != avoid }
     val names = listOf("Vex", "Orla", "Brann", "Ishu", "Kade", "Nimra", "Talo")
     val base = when (d) { Difficulty.EASY -> 0.62; Difficulty.NORMAL -> 0.74; Difficulty.HARD -> 0.86 }
     return (1..n.coerceIn(1, 7)).map { k ->
         val skill = (base + (if (k % 2 == 0) -0.06 else 0.06) * ((k + 1) / 2) / 2.0).coerceIn(0.4, 1.0)
-        RivalSpec("ai$k", names[k - 1], RivalKind.AI, slot = k, colour = k, skill = skill)
+        RivalSpec("ai$k", names[k - 1], RivalKind.AI, slot = k, colour = free[(k - 1) % free.size], skill = skill)
     }
 }
 
@@ -545,10 +550,10 @@ fun finishAiRivals(s: Simulation) {
 data class Standing(val id: String, val name: String, val place: Int, val finishTime: Double, val lap: Int, val me: Boolean, val colour: Int, val out: Boolean = false)
 
 /** The standings now: finished pods by their time, then the rest by how far round they are, then those out of the race. */
-fun standings(s: Simulation, myName: String = "You"): List<Standing> {
+fun standings(s: Simulation, myName: String = "You", myColour: Int = s.raceSlot): List<Standing> {
     class E(val id: String, val name: String, val r: RaceState, val me: Boolean, val colour: Int, val out: Boolean)
     val all = ArrayList<E>()
-    all += E("me", myName, s.race, true, s.raceSlot, false)
+    all += E("me", myName, s.race, true, myColour, false)
     for (rv in s.rivals) all += E(rv.id, rv.name, rv.race, false, rv.spec.colour, rv.out)
     val sorted = all.sortedWith(compareBy<E>({ if (it.out) 2 else if (it.r.finished) 0 else 1 }, { if (it.r.finished) it.r.finishTime else -it.r.progress() }))
     return sorted.mapIndexed { k, e -> Standing(e.id, e.name, k + 1, if (e.r.finished) e.r.finishTime else -1.0, min(e.r.lap, RACE_LAPS), e.me, e.colour, e.out) }

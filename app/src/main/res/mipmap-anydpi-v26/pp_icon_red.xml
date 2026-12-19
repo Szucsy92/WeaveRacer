@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher icon, orb colour "red": Woodland's trees with a glass orb of the chosen colour between them (see AndroidManifest, MainActivity.syncLauncherIcon). -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background"/>
+    <foreground android:drawable="@drawable/pp_fg_red"/>
+    <monochrome android:drawable="@drawable/pp_fg_mono"/>
+</adaptive-icon>

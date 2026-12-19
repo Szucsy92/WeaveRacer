@@ -124,6 +124,7 @@ class Actions(
     val setSound: (Boolean) -> Unit,
     val setMusic: (Boolean) -> Unit,
     val setHaptics: (Boolean) -> Unit,
+    val setOrbColour: (Int) -> Unit,
     val setTreeSway: (Boolean) -> Unit,
     val setTouch: (Boolean) -> Unit,
     val setAnyOrientation: (Boolean) -> Unit,
@@ -726,9 +727,23 @@ private fun ResultBoard(board: List<Standing>) {
     }
 }
 
-/** A pod's colour on screen (the engines' glow by grid slot; see Palette.rivalColours). */
-private fun podColour(k: Int): Color = listOf(0xFF8FD0FF, 0xFFFF5AD7, 0xFF7DFF6A, 0xFFFFD23A, 0xFFB07BFF, 0xFFFF6A4A, 0xFF4AF0FF, 0xFFFFFFFF)
-    .let { Color(it[k.mod(it.size)]) }
+/** An orb's colour on screen (0 until 5: ui.OrbChoice). */
+private fun podColour(k: Int): Color = Color(0xFF000000.toInt() or OrbChoice.rgb(k.mod(OrbChoice.COUNT)))
+
+/** The five colours an orb can have, as round swatches: the chosen one has a bright ring. */
+@Composable
+private fun OrbPicker(selected: Int, onPick: (Int) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        for (i in 0 until OrbChoice.COUNT) {
+            val on = i == selected
+            Box(
+                Modifier.size(30.dp).clip(RoundedCornerShape(15.dp)).background(podColour(i))
+                    .border(if (on) 2.dp else 1.dp, if (on) TextC else Edge, RoundedCornerShape(15.dp))
+                    .clickable { onPick(i) },
+            )
+        }
+    }
+}
 
 /** A one-line text field in the card's style. */
 @Composable
@@ -1111,6 +1126,7 @@ private fun SettingsContent(ui: UiState, a: Actions, onClose: () -> Unit, onFxDr
             Column(Modifier.fillMaxWidth().animateContentSize(tween(320, easing = FastOutSlowInEasing))) {
                 TimeOfDayRow(s, a)                  // Forest: the time-of-day slider and Auto
                 GraphicsBlock(s, a, onFxDrag)
+                SettingRow("Orb colour", "Others see it in a race with friends") { OrbPicker(s.orbColour, a.setOrbColour) }
                 SettingRow("Controls") { Seg(listOf(false to "Tilt", true to "Touch"), s.touch, a.setTouch) }
                 // Two switches (4.0.8): the sound effects and the forest music apart, so the game's sounds can stay while other music plays.
                 SettingRow("Audio") {

@@ -35,3 +35,6 @@
 ## Not yet
 A challenge on a given course at any time (racing a friend's recorded run, not live) - to be designed; pod-to-pod collisions (the
 pods pass through each other); voice / chat.
+
+## The orb's colour (1.2.0)
+My colour (0..4, the setting) goes out as `col` in the invite and in the answer. The host builds the start list (`dev:slot:name:colour`) with `uniqueColours` (each orb its own colour as far as the five go: the host's choice first, then the answers in order, a taken colour becomes the first free one) and every phone draws every orb in the colour of that list, its own too. Messages without `col` (a phone before 1.2.0) read as colour 0, and a start list of three fields gives each racer its slot's colour. The 48-byte pod state is unchanged.

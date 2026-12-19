@@ -1,9 +1,10 @@
 # Weave Racer
 
-Twin-engine hover pods, a metre over the floor of a misty forest, three laps through the trees: against the computer, or against your
+Glass orbs (once twin-engine hover pods), a metre over the floor of a misty forest, three laps through the trees: against the computer, or against your
 friends, phone to phone.
 
 ## Playing
+- **Your orb:** a chase camera rides behind and above it (never into the crowns); pick its colour in the settings (5 colours): the other players see it, and so does the launcher icon (Woodland's trees with an orb of your colour between them; it changes when you leave the game).
 - **Free ride (default):** an endless open world – hills, ramps to jump, canyons, tunnels through rock, waterfalls, lakes to skim
   and glass tubes under them, sparse trees. No laps, no rivals: just ride. Details: `docs/world.md`.
 - **Race:** the course race below (pick it in the menu).

@@ -77,6 +77,8 @@ class RaceNet(context: Context, private val relays: List<String>, private val tu
     private val main = Handler(Looper.getMainLooper())
     private val store = NetStore(app)
     var me: Profile = store.profile(); private set
+    /** The colour of my orb (0 until ORB_COLOURS, the setting): it goes out in my invite, in my answer and, if I host, in the start list. */
+    @Volatile var myColour = 0
     private var friends: MutableList<Friend> = store.friends().toMutableList()
     private var transport: WebRtcTransport? = null
     private var inbox: PeerRoom? = null
@@ -212,7 +214,7 @@ class RaceNet(context: Context, private val relays: List<String>, private val tu
         hostAccepted.clear(); hostDeclined.clear()
         val s = Session(id, t.join(raceToken(id), me.dev, raceListener()), rules, me.dev, true)
         session = s
-        val inv = encodeInvite(Invite(id, rules, me.name, me.dev))
+        val inv = encodeInvite(Invite(id, rules, me.name, me.dev, myColour))
         // the invite: on the link if there is one, and over the relays (it reaches a friend with no link yet) - a few times
         for (at in longArrayOf(0, 2_500, 6_000, 12_000, 20_000)) main.postDelayed({
             if (session !== s || s.started) return@postDelayed
@@ -235,7 +237,7 @@ class RaceNet(context: Context, private val relays: List<String>, private val tu
         val code = incomingFrom ?: return
         val t = transport ?: return
         incoming = null; incomingFrom = null
-        val a = encodeAnswer(Answer(v.id, yes, me.name, me.dev))
+        val a = encodeAnswer(Answer(v.id, yes, me.name, me.dev, myColour))
         pairs[code]?.let { it.send("ans", a); it.broadcastEvent("ans", a) }
         if (yes) {
             val s = Session(v.id, t.join(raceToken(v.id), me.dev, raceListener()), v.rules, v.fromDev, false)
@@ -260,7 +262,8 @@ class RaceNet(context: Context, private val relays: List<String>, private val tu
     fun startRace() {
         val s = session ?: return
         if (!s.isHost || s.started || hostAccepted.isEmpty()) return
-        val entries = listOf(Entry(me.dev, me.name, 0)) + hostAccepted.values.mapIndexed { k, a -> Entry(a.dev, a.name, k + 1) }.take(7)
+        // (every orb its own colour as far as they go: the host's choice first, then the answers in order; the list goes to everyone, so all phones agree)
+        val entries = uniqueColours(listOf(Entry(me.dev, me.name, 0, myColour)) + hostAccepted.values.mapIndexed { k, a -> Entry(a.dev, a.name, k + 1, a.colour) }.take(7))
         val go = System.currentTimeMillis() + START_LEAD_MS
         val start = Start(s.id, go, entries, s.rules)
         val msg = encodeStart(start)

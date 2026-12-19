@@ -53,6 +53,8 @@ object Palette {
     val deep = lin(0x0d3a48)
 
     /** The pods' engine colours by grid slot (the player's own pod keeps raceExhaust): each rival is told apart by its glow. */
+    /** The orb colours a player can pick (ui.OrbChoice), in linear light; the computer orbs and the other players use them too. */
+    val orbChoices: Array<FloatArray> = Array(com.weaveracer.game.ui.OrbChoice.COUNT) { lin(com.weaveracer.game.ui.OrbChoice.RGB[it]) }
     val rivalColours = arrayOf(lin(0x8fd0ff), lin(0xff5ad7), lin(0x7dff6a), lin(0xffd23a), lin(0xb07bff), lin(0xff6a4a), lin(0x4af0ff), lin(0xffffff))
     val raceExhaust = lin(0x8fd0ff); val raceTurbo = lin(0xff7a1a); val raceBeam = lin(0x7ff6ff); val raceBody = lin(0xb8c4d6)
 

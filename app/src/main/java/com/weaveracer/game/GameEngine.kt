@@ -179,6 +179,11 @@ class GameEngine(
     private var raceRecordTime = -1.0; private var raceRecordLap = -1.0
     /** The multiplayer (set by the activity); [netRace] while a race with other players runs (or its result shows). */
     var net: RaceNet? = null
+        set(v) { field = v; v?.myColour = settings.orbColour }
+    /** The colour the race with friends gave my orb (the start list: the host keeps every colour apart); -1 outside one. */
+    @Volatile private var netColour = -1
+    /** The colour of my orb right now: from the start list in a race with friends, otherwise my setting (0 until 5, ui.OrbChoice). */
+    val myOrbColour: Int get() = if (netRace && netColour >= 0) netColour else settings.orbColour
     @Volatile var netRace = false; private set
     private var lastSendMs = 0L
     private var myPlace = 1
@@ -202,6 +207,7 @@ class GameEngine(
     fun applySettings(next: Settings) = post {
         val prev = settings
         settings = next
+        net?.myColour = next.orbColour
         touchMode = next.touch
         trace.enabled = next.runLog   // the diary is written only while it is switched on (developer settings)
         uiBest = next.best; uiLast = next.last
@@ -235,7 +241,7 @@ class GameEngine(
         endNetRace()
         applySelection()
         // single player: three computer pods behind you
-        s.raceField = if (s.mode == GameMode.RACE) aiField(AI_RIVALS, s.difficulty) else emptyList(); s.raceSlot = 0
+        s.raceField = if (s.mode == GameMode.RACE) aiField(AI_RIVALS, s.difficulty, settings.orbColour) else emptyList(); s.raceSlot = 0
         beginRun(s)
         touch = 0.0; touchHold = null; touchSteer.reset(); tilt = 0.0
         recenterTilt()
@@ -281,7 +287,8 @@ class GameEngine(
         s.pause = PauseState.NONE
         s.mode = if (ss.rules.course == 1) GameMode.RACE else GameMode.RIDE   // (0: the free ride together, 1: the course race)
         s.difficulty = Difficulty.values()[ss.rules.difficulty.coerceIn(0, 2)]
-        s.raceField = ss.entries.filter { it.dev != mine.dev }.map { RivalSpec(it.dev, it.name, RivalKind.REMOTE, it.slot, colour = it.slot) }
+        s.raceField = ss.entries.filter { it.dev != mine.dev }.map { RivalSpec(it.dev, it.name, RivalKind.REMOTE, it.slot, colour = it.colour) }
+        netColour = mine.colour
         s.raceSlot = mine.slot
         s.cell = ""
         beginRun(s)
@@ -319,10 +326,10 @@ class GameEngine(
     private fun endNetRace() {
         if (!netRace && net?.session == null) return
         if (netRace) net?.leaveRace()
-        netRace = false
+        netRace = false; netColour = -1
         val s = sim
         s.mode = settings.mode; s.difficulty = settings.difficulty
-        s.raceField = if (s.mode == GameMode.RACE) aiField(AI_RIVALS, s.difficulty) else emptyList(); s.raceSlot = 0
+        s.raceField = if (s.mode == GameMode.RACE) aiField(AI_RIVALS, s.difficulty, settings.orbColour) else emptyList(); s.raceSlot = 0
         if (s.mode.pod) placeOnGrid(s)
         s.cell = ""
     }
@@ -350,7 +357,7 @@ class GameEngine(
         s.difficulty = settings.difficulty
         s.cell = ""
         // the Race mode starts (and its menu shows the pod) on the grid; the other modes from the forest's origin
-        if (s.mode.pod) { if (!netRace) { s.raceField = if (s.mode == GameMode.RACE) aiField(AI_RIVALS, s.difficulty) else emptyList(); s.raceSlot = 0 }; placeOnGrid(s) }
+        if (s.mode.pod) { if (!netRace) { s.raceField = if (s.mode == GameMode.RACE) aiField(AI_RIVALS, s.difficulty, settings.orbColour) else emptyList(); s.raceSlot = 0 }; placeOnGrid(s) }
         else if (wasRace) { s.x = 0.0; s.z = 0.0; s.heading = 0.0 }
     }
 
@@ -888,6 +895,7 @@ class GameEngine(
     }
 
     private var fallBack = 0.0; private var fallBackDone = false
+    private var chaseY = 0.0; private var chaseSet = false   // the race camera's height (see raceCamera)
 
     /**
      * The Race mode's eye: in the pod's cockpit, a metre over the smoothed ground, looking where the pod points (in a drift the world slides
@@ -916,19 +924,37 @@ class GameEngine(
         val canLook = s.phase == Phase.MENU || s.phase == Phase.FALLEN || s.pause != PauseState.NONE
         menuLook += ((if (canLook) steering * .5 else 0.0) - menuLook) * min(1.0, raw * (if (canLook) 1.4 else 6.0))
         val vh = s.heading + menuLook
-        c.ex = s.x; c.ez = s.z
-        c.ey = podY + 1.05 + hum + land
+        // The chase camera (1.2.0): behind the pod and above it, so the player's own orb and the others are in view. It keeps out of the trunks
+        // and under the crowns: the height is capped by the underside of every crown it is under (blended in over CROWN_FADE m, so nothing jumps;
+        // coming down is at once, going up eases), and never below the ground.
+        c.ex = s.x + sin(vh) * CHASE_BACK; c.ez = s.z + cos(vh) * CHASE_BACK
+        keepEyeOutOfTrunks(c, s)
+        var cap = podY + (if (r.inTube) CHASE_UP_TUBE else CHASE_UP)
+        for (tree in s.trees) {
+            val dx = c.ex - tree.x; val dz = c.ez - tree.z
+            val reach = CROWN_REACH * tree.scale
+            val d2 = dx * dx + dz * dz
+            if (d2 > (reach + CROWN_FADE) * (reach + CROWN_FADE)) continue
+            val under = groundHeight(tree.x, tree.z) + CROWN_UNDER * tree.scale - CROWN_MARGIN
+            val w = ((reach + CROWN_FADE - sqrt(d2)) / CROWN_FADE).coerceIn(0.0, 1.0)
+            val limit = cap + (under - cap) * w
+            if (limit < cap) cap = limit
+        }
+        val floorY = World.surface(c.ex, c.ez, r.inTube) + CHASE_GROUND
+        val goal = max(cap, max(podY + CHASE_MIN_UP, floorY))
+        if (!chaseSet || goal < chaseY) { chaseY = goal; chaseSet = true } else chaseY += (goal - chaseY) * min(1.0, raw * 3.0)
+        c.ey = max(chaseY, floorY) + hum + land
         c.tx = s.x - sin(vh) * 18; c.tz = s.z - cos(vh) * 18
         // the view tilts with the ground ahead (up a hill, down into a dip) and with the flight (nose up off a ramp, down to the landing)
         val ahead = World.surface(c.tx, c.tz, r.inTube) - World.surface(s.x, s.z, r.inTube)
         val pitchGoal = if (r.air > 0) (r.vy / max(8.0, r.speed)) * 18 * .55 else ahead * .6
         lookPitch += (pitchGoal.coerceIn(-9.0, 9.0) - lookPitch) * min(1.0, raw * 4.0)
-        c.ty = c.ey - .55 + lookPitch
+        c.ty = podY + 1.0 + lookPitch   // (it looks down a little: the orb is in the lower middle of the picture, the way ahead above it)
         val slipK = (r.slip / 10.0).coerceIn(0.0, 1.0)
         c.rotX = bump * .09 + hum * 1.5
         c.rotY = -lean * .05
         c.rotZ = -lean * (.13 + .05 * slipK) + bump * .14
-        lampX = c.ex + fx * .6; lampY = c.ey + .2; lampZ = c.ez + fz * .6
+        lampX = s.x + fx * .6; lampY = podY + 1.25; lampZ = s.z + fz * .6   // (the lamp stays with the orb, not with the camera behind it)
         lampK += (1.0 - lampK) * min(1.0, raw * 10)
         lampIntensity = LAMP_INTENSITY * lampK
     }
@@ -1050,7 +1076,7 @@ class GameEngine(
                     kmh = (r.speed * 3.6).roundToInt(), turbo = r.turbo > 0,
                     finished = r.finished, finishTime = r.finishTime,
                     recordTime = raceRecordTime, recordLap = raceRecordLap, crashes = r.crashes,
-                    board = standings(s, net?.me?.name?.let { "$it (you)" } ?: "You").also { b -> myPlace = b.firstOrNull { it.me }?.place ?: 1 },
+                    board = standings(s, net?.me?.name?.let { "$it (you)" } ?: "You", myOrbColour).also { b -> myPlace = b.firstOrNull { it.me }?.place ?: 1 },
                     place = myPlace, net = netRace, ride = s.mode == GameMode.RIDE,
                 )
             },
@@ -1063,6 +1089,15 @@ class GameEngine(
         /** How far outside a trunk's collision footprint the eye stays during the fall after the final hit (m). */
         const val FALL_CLEAR = .45
         const val BODY_RADIUS = .16        // the runner's body radius used for trunk contact (see Simulation.kt)
+        const val CHASE_BACK = 6.5         // the race camera: this far behind the orb (m) ...
+        const val CHASE_UP = 3.3           // ... and this high over the ground it rides on
+        const val CHASE_UP_TUBE = 1.9      // (lower in a glass tube under a lake)
+        const val CHASE_MIN_UP = 1.5       // never lower than this over the orb's ground, so the orb stays in view
+        const val CHASE_GROUND = 1.0       // nor lower than this over the ground under the camera itself
+        const val CROWN_UNDER = 6.0        // the underside of a crown over its tree's ground, at scale 1 (the lowest is the pine's, about 7.4 x scale; the oak's is higher)
+        const val CROWN_MARGIN = .6        // the camera stays this far under it (m)
+        const val CROWN_REACH = 4.6        // how far from the trunk a crown reaches at scale 1 (m)
+        const val CROWN_FADE = 3.0         // over this many metres the limit blends in
         const val EYE_TRUNK_CLEAR = .22    // the least distance of the eye from the bark: more than the near plane (0.1 m) and the stride's sway
     }
 }

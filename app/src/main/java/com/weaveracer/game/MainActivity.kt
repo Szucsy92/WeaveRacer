@@ -6,7 +6,9 @@
  */
 package com.weaveracer.game
 
+import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ActivityInfo
 import android.media.AudioManager
 import android.os.Build
@@ -31,6 +33,7 @@ import com.weaveracer.game.net.RaceNet
 import com.weaveracer.game.net.TurnConfig
 import com.weaveracer.game.ui.Actions
 import com.weaveracer.game.ui.ForestApp
+import com.weaveracer.game.ui.OrbChoice
 import com.weaveracer.game.update.UpdateController
 import kotlinx.coroutines.launch
 
@@ -100,6 +103,7 @@ class MainActivity : ComponentActivity() {
             setSound = { v -> lifecycleScope.launch { repo.setSound(v) } },
             setMusic = { v -> lifecycleScope.launch { repo.setMusic(v) } },
             setHaptics = { v -> lifecycleScope.launch { repo.setHaptics(v) } },
+            setOrbColour = { v -> lifecycleScope.launch { repo.setOrbColour(v) } },
             setTreeSway = { v -> lifecycleScope.launch { repo.setTreeSway(v) } },
             setRunLog = { v -> lifecycleScope.launch { repo.setRunLog(v) } },
             setTouch = { v -> lifecycleScope.launch { repo.setTouch(v) } },
@@ -148,6 +152,30 @@ class MainActivity : ComponentActivity() {
         updates.resumePending()
         updates.lookQuietly()
         net.start()
+    }
+
+    override fun onStop() { super.onStop(); syncLauncherIcon() }
+
+    /**
+     * The launcher icon follows the orb colour (as OurPlace's follows its colour theme): the manifest has one activity-alias per colour, exactly
+     * one enabled. Switched only when the game goes to the background (the launcher refreshes then, and the system may restart the process);
+     * the marker is written first, so even a restart cannot repeat it. The new alias is enabled before the old ones are disabled: never without an icon.
+     */
+    private fun syncLauncherIcon() {
+        val sp = getSharedPreferences("launcher", MODE_PRIVATE)
+        val want = engine.settings.orbColour.coerceIn(0, OrbChoice.COUNT - 1)
+        val have = sp.getInt("icon", 0)
+        if (have == want) return
+        sp.edit().putInt("icon", want).commit()
+        runCatching {
+            val pm = packageManager
+            pm.setComponentEnabledSetting(ComponentName(packageName, "$packageName.${OrbChoice.ALIASES[want]}"),
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
+            OrbChoice.ALIASES.forEachIndexed { i, alias ->
+                if (i != want) pm.setComponentEnabledSetting(ComponentName(packageName, "$packageName.$alias"),
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
+            }
+        }.onFailure { sp.edit().putInt("icon", have).apply() }
     }
 
     override fun onPause() {

@@ -9,6 +9,7 @@
  */
 package com.weaveracer.game.net
 
+import com.weaveracer.game.sim.ORB_COLOURS
 import com.weaveracer.game.sim.PodSample
 import java.net.URLDecoder
 import java.net.URLEncoder
@@ -97,9 +98,12 @@ fun parseFriendRequest(s: String): Friend? {
 data class RaceRules(val laps: Int, val difficulty: Int, val course: Int)
 
 /** An invite: its id (also the race room's secret), the rules, and who sends it (name, device). */
-data class Invite(val id: String, val rules: RaceRules, val fromName: String, val fromDev: String)
+data class Invite(val id: String, val rules: RaceRules, val fromName: String, val fromDev: String, val fromColour: Int = 0)
 
-fun encodeInvite(v: Invite) = encodeKv(mapOf("id" to v.id, "laps" to "${v.rules.laps}", "diff" to "${v.rules.difficulty}", "course" to "${v.rules.course}", "name" to v.fromName, "dev" to v.fromDev))
+/** An orb colour from the network: 0 until [ORB_COLOURS], anything else (or nothing: an older phone) is [fallback]. */
+fun cleanColour(raw: String?, fallback: Int = 0): Int = raw?.toIntOrNull()?.takeIf { it in 0 until ORB_COLOURS } ?: fallback
+
+fun encodeInvite(v: Invite) = encodeKv(mapOf("id" to v.id, "laps" to "${v.rules.laps}", "diff" to "${v.rules.difficulty}", "course" to "${v.rules.course}", "name" to v.fromName, "dev" to v.fromDev, "col" to "${v.fromColour}"))
 fun parseInvite(s: String): Invite? {
     val m = decodeKv(s) ?: return null
     val id = m["id"]?.takeIf { validCode(it) } ?: return null
@@ -107,21 +111,35 @@ fun parseInvite(s: String): Invite? {
     val diff = m["diff"]?.toIntOrNull()?.takeIf { it in 0..2 } ?: return null
     val course = m["course"]?.toIntOrNull()?.takeIf { it in 0..99 } ?: return null
     val dev = m["dev"]?.takeIf { validCode(it, 12) } ?: return null
-    return Invite(id, RaceRules(laps, diff, course), cleanName(m["name"] ?: ""), dev)
+    return Invite(id, RaceRules(laps, diff, course), cleanName(m["name"] ?: ""), dev, cleanColour(m["col"]))
 }
 
 /** An answer to an invite: its id, and yes or no (with the answerer's name and device). */
-data class Answer(val id: String, val yes: Boolean, val name: String, val dev: String)
-fun encodeAnswer(a: Answer) = encodeKv(mapOf("id" to a.id, "yes" to (if (a.yes) "1" else "0"), "name" to a.name, "dev" to a.dev))
+data class Answer(val id: String, val yes: Boolean, val name: String, val dev: String, val colour: Int = 0)
+fun encodeAnswer(a: Answer) = encodeKv(mapOf("id" to a.id, "yes" to (if (a.yes) "1" else "0"), "name" to a.name, "dev" to a.dev, "col" to "${a.colour}"))
 fun parseAnswer(s: String): Answer? {
     val m = decodeKv(s) ?: return null
     val id = m["id"]?.takeIf { validCode(it) } ?: return null
     val dev = m["dev"]?.takeIf { validCode(it, 12) } ?: return null
-    return Answer(id, m["yes"] == "1", cleanName(m["name"] ?: ""), dev)
+    return Answer(id, m["yes"] == "1", cleanName(m["name"] ?: ""), dev, cleanColour(m["col"]))
 }
 
-/** One racer on the start list: device, name, grid slot. */
-data class Entry(val dev: String, val name: String, val slot: Int)
+/** One racer on the start list: device, name, grid slot and the colour of the orb (0 until [ORB_COLOURS]). */
+data class Entry(val dev: String, val name: String, val slot: Int, val colour: Int = 0)
+
+/**
+ * The start list with every orb in a colour of its own, as far as the colours go: in the order of the list (the host first) each racer keeps the
+ * colour asked for if it is still free, otherwise it gets the first free one. With more racers than colours the rest keep what they asked for.
+ */
+fun uniqueColours(entries: List<Entry>): List<Entry> {
+    val used = HashSet<Int>()
+    return entries.map { e ->
+        val want = e.colour.coerceIn(0, ORB_COLOURS - 1)
+        val got = if (want !in used) want else (0 until ORB_COLOURS).firstOrNull { it !in used } ?: want
+        used += got
+        e.copy(colour = got)
+    }
+}
 
 /**
  * The start, from the one who invited (the host): the race, the moment of the go in the host's clock (ms), and the grid. Every phone
@@ -130,7 +148,7 @@ data class Entry(val dev: String, val name: String, val slot: Int)
 data class Start(val id: String, val goAtHostMs: Long, val entries: List<Entry>, val rules: RaceRules)
 fun encodeStart(v: Start) = encodeKv(mapOf(
     "id" to v.id, "go" to "${v.goAtHostMs}", "laps" to "${v.rules.laps}", "diff" to "${v.rules.difficulty}", "course" to "${v.rules.course}",
-    "grid" to v.entries.joinToString(",") { "${it.dev}:${it.slot}:${URLEncoder.encode(it.name, "UTF-8")}" }))
+    "grid" to v.entries.joinToString(",") { "${it.dev}:${it.slot}:${URLEncoder.encode(it.name, "UTF-8")}:${it.colour}" }))
 fun parseStart(s: String): Start? {
     val m = decodeKv(s) ?: return null
     val id = m["id"]?.takeIf { validCode(it) } ?: return null
@@ -139,10 +157,10 @@ fun parseStart(s: String): Start? {
     val diff = m["diff"]?.toIntOrNull()?.takeIf { it in 0..2 } ?: return null
     val course = m["course"]?.toIntOrNull()?.takeIf { it in 0..99 } ?: return null
     val entries = (m["grid"] ?: return null).split(',').map { e ->
-        val p = e.split(':'); if (p.size != 3) return null
+        val p = e.split(':'); if (p.size != 3 && p.size != 4) return null   // (3: the list of a phone from before the orbs' colours)
         val dev = p[0].takeIf { validCode(it, 12) } ?: return null
         val slot = p[1].toIntOrNull()?.takeIf { it in 0..7 } ?: return null
-        Entry(dev, cleanName(runCatching { URLDecoder.decode(p[2], "UTF-8") }.getOrDefault("")), slot)
+        Entry(dev, cleanName(runCatching { URLDecoder.decode(p[2], "UTF-8") }.getOrDefault("")), slot, cleanColour(p.getOrNull(3), slot % ORB_COLOURS))
     }
     if (entries.isEmpty() || entries.size > 8 || entries.map { it.slot }.toSet().size != entries.size) return null
     return Start(id, go, entries, RaceRules(laps, diff, course))

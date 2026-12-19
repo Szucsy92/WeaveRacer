@@ -80,6 +80,8 @@ data class Settings(
     val raceBestMs: Int = 0,
     val raceBestLapMs: Int = 0,
     val raceLastMs: Int = 0,
+    /** The colour of my orb: 0 until 5 (ui.OrbChoice; 0 = the Follow orb's red). Sent to the others in a race with friends. */
+    val orbColour: Int = 0,
 )
 
 private val Context.store by preferencesDataStore("forest")
@@ -105,6 +107,7 @@ class SettingsRepo(private val context: Context) {
         val raceBest = intPreferencesKey("race_best_ms")
         val raceBestLap = intPreferencesKey("race_best_lap_ms")
         val raceLast = intPreferencesKey("race_last_ms")
+        val orbColour = intPreferencesKey("orb_colour")
     }
 
     private fun fxKey(name: String) = floatPreferencesKey("fx_$name")
@@ -145,9 +148,11 @@ class SettingsRepo(private val context: Context) {
             bestSecrets = p[K.bestSecrets] ?: 0,
             totalCatches = p[K.totalCatches] ?: 0,
             raceBestMs = p[K.raceBest] ?: 0, raceBestLapMs = p[K.raceBestLap] ?: 0, raceLastMs = p[K.raceLast] ?: 0,
+            orbColour = (p[K.orbColour] ?: 0).coerceIn(0, 4),
         )
     }
 
+    suspend fun setOrbColour(v: Int) = context.store.edit { it[K.orbColour] = v.coerceIn(0, 4) }
     suspend fun setSound(v: Boolean) = context.store.edit { it[K.sound] = v }
     suspend fun setMusic(v: Boolean) = context.store.edit { it[K.music] = v }
     suspend fun setHaptics(v: Boolean) = context.store.edit { it[K.haptics] = v }
