@@ -29,6 +29,10 @@ const val RACE_ACCEL = 11.0         // (m/s2) thrust at a standstill, once the p
 const val RACE_ACCEL_BASE = 4.0     // (m/s2) the thrust at the first touch of the pedal: gentle, like Woodland's pace...
 const val RACE_THRUST_RAMP = 2.5    // (s) ...growing to RACE_ACCEL while the pedal is held down (the acceleration is dynamic)
 const val RACE_BRAKE = 26.0         // (m/s2) the brake (the left side of the screen)
+const val RACE_CRUISE_ACCEL = 6.0   // (m/s2) with no pedal the pod runs on by itself, up to the Woodland pace (see [raceCruise]): this is how fast it gets there from a standstill or after a brake
+const val RACE_COAST = 0.35         // (1/s) over the Woodland pace and off the accelerator, the excess speed dies away at this rate (the accelerator is a plus, it is not kept)
+const val RACE_BRAKE_SOFT = 14.0    // (m/s2) the player's brake: gentle, the pod can be accelerated back at once...
+const val RACE_BRAKE_FLOOR = 0.5    // ...and it never brakes under this share of the Woodland pace (it does not stop)
 const val RACE_TURN = 1.35          // (rad/s) how fast the pod turns at full steering
 const val RACE_GRIP = 2.6           // (1/s) how quickly its way swings round to where it points: below this it drifts
 const val RACE_SCRUB = 0.55         // the share of the sideways speed a drift wipes off (the rest swings round with the grip)
@@ -341,6 +345,12 @@ fun aiField(n: Int, d: Difficulty, avoid: Int = -1): List<RivalSpec> {
 /** Whether a tree is kept in the Race mode: all of them, the course is forest too, except on the start stretch (the grid and the way to the line stay open). */
 fun raceKeeps(t: Tree) = !RaceTrack.nearStart(t.x, t.z, RACE_HALF_WIDTH + 2.0)
 
+/** The pace the player's pod runs at with no pedal: Woodland's own (the difficulty's start speed, rising with the distance to its top pace: [levelOf]). The accelerator comes on top of it. */
+fun raceCruise(s: Simulation): Double {
+    val lv = levelOf(s.difficulty)
+    return min(lv.maxSpeed, lv.startSpeed + s.distance / lv.accel)
+}
+
 /** One frame of the race ([dt] already scaled), substepped at 240 Hz: the pod is fast and the trunks are thin. The computer pods move too. */
 fun stepRace(s: Simulation, steering: Double, dt: Double) {
     val r = s.race
@@ -354,12 +364,12 @@ fun stepRace(s: Simulation, steering: Double, dt: Double) {
     val top = raceTop(s.difficulty)
     tick(r, dt)
     val ride = s.mode == GameMode.RIDE
-    // the pedals: the right side of the screen accelerates (the thrust grows while it is held), the left brakes; with neither, the speed is kept
+    // the pedals: the pod runs on by itself at the Woodland pace (raceCruise); the right side of the screen accelerates on top of that (the thrust grows while it is held), the left brakes gently
     val drive = if (s.brake) -1.0 else if (s.throttle) 1.0 else 0.0
     r.driveT = if (drive > 0.0) r.driveT + dt else 0.0
     for (n in 0 until count) {
         val steer = if (r.finished) autoSteer(s) * 0.6 else steering
-        podPhysics(s, steer, sub, top, drive)
+        podPhysics(s, steer, sub, top, drive, raceCruise(s))
         val hit = podWorld(s, sub, s.elapsed)
         if (hit > 6.0 && r.crashCool <= 0) crashed(s, 1)
         s.distance += r.speed * sub
@@ -403,7 +413,7 @@ private fun tick(r: RaceState, dt: Double) {
 }
 
 /** One substep of a pod: steering, thrust towards [top] (x the boost), grip and drift, the move. After the finish it slows. */
-fun podPhysics(b: PodBody, steer: Double, sub: Double, top: Double, drive: Double = 1.0) {
+fun podPhysics(b: PodBody, steer: Double, sub: Double, top: Double, drive: Double = 1.0, cruise: Double = 0.0) {
     val r = b.race
     val turbo = if (r.turbo > 0) RACE_TURBO else 1.0
     val grounded = r.air <= 0.0
@@ -421,9 +431,20 @@ fun podPhysics(b: PodBody, steer: Double, sub: Double, top: Double, drive: Doubl
     val thrust = if (r.turbo > 0) RACE_ACCEL else RACE_ACCEL_BASE + (RACE_ACCEL - RACE_ACCEL_BASE) * u * u * (3 - 2 * u)
     val dr = if (r.turbo > 0 && drive >= 0.0) 1.0 else drive
     if (r.finished) along -= along * 0.45 * sub
-    else if (dr < 0.0) { if (along > 0.0) along = max(0.0, along + dr * RACE_BRAKE * sub * (if (grounded) 1.0 else 0.2)) }
+    else if (dr < 0.0) {
+        // the brake: with a cruise pace (the player's pod) it is gentle and keeps the pod rolling, otherwise (rivals) it is the full brake
+        val floor = if (cruise > 0.0) cruise * RACE_BRAKE_FLOOR else 0.0
+        val dec = if (cruise > 0.0) RACE_BRAKE_SOFT else RACE_BRAKE
+        if (along > floor) along = max(floor, along + dr * dec * sub * (if (grounded) 1.0 else 0.2))
+    }
     else if (along > lim) along -= (along - lim) * 1.5 * sub
     else if (dr > 0.0) along += thrust * turbo * (1 - (along / lim).let { it * it }) * sub * dr * (if (grounded) 1.0 else 0.3)
+    // the cruise pace (the player's pod): it runs on by itself up to the Woodland pace, whatever the accelerator does; above it, with the accelerator
+    // let go, the excess dies away. So the accelerator is only a plus, and a brake costs nothing lasting.
+    if (cruise > 0.0 && !r.finished && dr >= 0.0) {
+        if (along < cruise) along = min(cruise, along + RACE_CRUISE_ACCEL * sub * (if (grounded) 1.0 else 0.3))
+        else if (dr == 0.0 && along <= lim) along -= (along - cruise) * RACE_COAST * sub
+    }
     // grip: the sideways speed dies away; part of it is lost (a drift costs speed), the rest swings round into the way it points
     // (in the air there is no grip: it flies on the way it was going)
     val keep = exp(-RACE_GRIP * sub * (if (grounded) 1.0 else 0.1))

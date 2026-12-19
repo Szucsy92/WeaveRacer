@@ -8,8 +8,12 @@ forest right at its edges. The start line is at sample 0; the pod starts 12 m be
 length, 12 m long and 5.2 m wide.
 
 ## The pod
-- Thrust `RACE_ACCEL` 11 m/s2 from a standstill, falling off as (speed / top)^2 to nothing at the top speed `raceTop`:
-  34 / 38 / 42 m/s on Easy / Normal / Hard. A boost pad: x1.32 top speed and thrust for 2.4 s.
+- The orb runs on by itself (1.3.4): with no finger down it goes forward at Woodland's own pace (`raceCruise`: the difficulty's start speed, 8.8 / 9.4 / 10.2 m/s,
+  rising with the distance to its top pace 13.2 / 14.8 / 16.6 m/s, exactly `levelOf`), from a standstill at `RACE_CRUISE_ACCEL` 6 m/s2.
+  The accelerator (the right side of the screen) is only a plus on top of that, to race in earnest: thrust `RACE_ACCEL` 11 m/s2, gentle at first and growing while held,
+  falling off as (speed / top)^2 to nothing at the top speed `raceTop`: 34 / 38 / 42 m/s on Easy / Normal / Hard. Let go, the excess speed dies away at `RACE_COAST`
+  0.35 /s back to the Woodland pace. The brake (the left side) is gentle: `RACE_BRAKE_SOFT` 14 m/s2, never under `RACE_BRAKE_FLOOR` 0.5 of the Woodland pace (it does not stop);
+  let go, the orb runs back to the pace by itself. A boost pad: x1.32 top speed and thrust for 2.4 s. The computer pods are unchanged (they have no cruise pace).
 - Steering turns the pod at up to 1.35 rad/s. Its velocity follows where it points with a grip of 2.6 /s: a hard turn at speed makes it
   drift, and 55 % of the sideways speed is lost (never more than the top speed is kept).
 - One body meets the trunks and the rock (1.3.1): the orb, a sphere of `POD_RADIUS` 0.9 m (the drawn orb is 0.85 m, plus its glass). Nothing sticks out of it.

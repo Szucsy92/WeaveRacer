@@ -87,33 +87,49 @@ class PodBumpTest {
         assertTrue("two computer pods went into each other: $minGap m", minGap > 0.8)
     }
 
-    @Test fun theSpeedIsKeptWhenTheAcceleratorIsLetGoAndTheLeftSideBrakes() {
+    @Test fun theOrbRunsOnByItselfAtTheWoodlandPaceAndTheAcceleratorIsAPlus() {
         val s = Simulation()
         s.reset(Difficulty.NORMAL, GameMode.RACE, Phase.MENU); beginRun(s)
         s.race.countdown = 0.0
-        s.throttle = true; s.brake = false
-        repeat(60 * 3) { stepRace(s, 0.0, 1.0 / 60) }
-        val v1 = s.race.speed
-        assertTrue("accelerating: $v1 m/s", v1 > 6.0)
-        s.throttle = false
-        repeat(60 * 2) { stepRace(s, 0.0, 1.0 / 60) }
-        assertEquals("let go: the speed is kept", v1, s.race.speed, v1 * 0.03)
-        s.brake = true
+        s.throttle = false; s.brake = false
         repeat(60 * 4) { stepRace(s, 0.0, 1.0 / 60) }
-        assertTrue("braking: ${s.race.speed} m/s", s.race.speed < 0.5)
+        val cruise = raceCruise(s)
+        assertTrue("no pedal: it runs on by itself, ${s.race.speed} m/s", s.race.speed > 9.0 && s.race.speed < cruise + 0.5)
+        assertEquals("at the Woodland pace", cruise, s.race.speed, 0.5)
+        // the accelerator on top
+        s.throttle = true
+        repeat(60 * 6) { stepRace(s, 0.0, 1.0 / 60) }
+        val fast = s.race.speed
+        assertTrue("accelerating: $fast m/s", fast > cruise * 1.8)
+        // let go: the excess dies away, back to the Woodland pace
+        s.throttle = false
+        repeat(60 * 15) { stepRace(s, 0.0, 1.0 / 60) }
+        assertEquals("let go: back to the pace", raceCruise(s), s.race.speed, 1.0)
     }
 
-    @Test fun theThrustGrowsWhileTheAcceleratorIsHeld() {
+    @Test fun theBrakeIsGentleAndTheOrbRunsBackToThePace() {
         val s = Simulation()
         s.reset(Difficulty.NORMAL, GameMode.RACE, Phase.MENU); beginRun(s)
         s.race.countdown = 0.0; s.throttle = true
-        repeat(15) { stepRace(s, 0.0, 1.0 / 60) }
-        val early = s.race.speed / 0.25                 // m/s2 in the first quarter second: gentle (Woodland-like)
-        repeat(60 * 3) { stepRace(s, 0.0, 1.0 / 60) }
-        val v = s.race.speed
-        repeat(15) { stepRace(s, 0.0, 1.0 / 60) }
-        val later = (s.race.speed - v) / 0.25           // after 3 s held: stronger
-        assertTrue("early $early, later $later", early < RACE_ACCEL_BASE * 1.2 && later > early)
+        repeat(60 * 8) { stepRace(s, 0.0, 1.0 / 60) }
+        val fast = s.race.speed
+        s.throttle = false; s.brake = true
+        repeat(60 * 10) { stepRace(s, 0.0, 1.0 / 60) }
+        val floor = raceCruise(s) * RACE_BRAKE_FLOOR
+        assertTrue("it never stops: ${s.race.speed} m/s (was $fast)", s.race.speed >= floor - 0.6 && s.race.speed < fast * 0.5)
+        s.brake = false
+        repeat(60 * 4) { stepRace(s, 0.0, 1.0 / 60) }
+        assertEquals("released: back at the pace", raceCruise(s), s.race.speed, 0.7)
+    }
+
+    @Test fun theAcceleratorSpeedsItUpPastTheWoodlandPace() {
+        val s = Simulation()
+        s.reset(Difficulty.NORMAL, GameMode.RACE, Phase.MENU); beginRun(s)
+        s.race.countdown = 0.0; s.throttle = true
+        repeat(60 * 2) { stepRace(s, 0.0, 1.0 / 60) }
+        val v0 = s.race.speed
+        repeat(60) { stepRace(s, 0.0, 1.0 / 60) }
+        assertTrue("held: $v0 -> ${s.race.speed} m/s", s.race.speed > v0 + 3.0 && s.race.speed > raceCruise(s) + 3.0)
     }
 
     @Test fun aComputerPodWindsBetweenTheTrunks() {
