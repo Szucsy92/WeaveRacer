@@ -231,6 +231,7 @@ class GameEngine(
             Tuning.freezer = d.freezer / 100.0; Tuning.ghost = d.ghost / 100.0; Tuning.shockwave = d.shockwave / 100.0; Tuning.boost = d.boost / 100.0
             Tuning.dayGates = d.dayGates / 100.0; Tuning.surviveGates = d.surviveGates / 100.0
             Tuning.blackHoles = d.blackHoles / 100.0; Tuning.secrets = d.secrets / 100.0
+            Tuning.trees = d.trees / 100.0
             keyCx = Int.MIN_VALUE
         }
         if (sim.phase == Phase.MENU) applySelection()
