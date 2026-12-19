@@ -32,6 +32,10 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
 
+/** The pod modes' fog is pushed out by the chase camera's distance plus this (m): where it starts, and where it is full (1.6.0, see GameRenderer.racePush). */
+private const val FOG_PUSH_NEAR = 6f
+private const val FOG_PUSH_FAR = 10f
+
 /**
  * Pure OpenGL ES 3.0 renderer. Everything the web build did with three.js and its post-processing
  * composer is drawn here: displaced ground, instanced forest with wet normal-mapped bark, fog,
@@ -155,6 +159,13 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     // Wall-clock hours, refreshed once a second (the value only has minute resolution anyway).
     private var clockStamp = 0L; private var clockValue = 0.0
     private var fogFar = FOG_END.toFloat()
+    /**
+     * The fog is measured from the camera, and the pod modes' chase camera is [GameEngine.cameraBack] behind the orb, so the way ahead of
+     * the orb was that much shorter than on foot (1.6.0). The fog is pushed out by the camera's distance and a little more ([FOG_PUSH_NEAR] where it
+     * starts, [FOG_PUSH_FAR] where it is full), so the course and the trunks ahead of the orb show as far as they did to the runner, and a bit further.
+     */
+    private fun racePush(near: Boolean): Float =
+        if (!engine.sim.mode.pod) 0f else engine.cameraBack.toFloat() + (if (near) FOG_PUSH_NEAR else FOG_PUSH_FAR)
 
     private class Sprites(val capacity: Int, val texture: () -> Int, val additive: Boolean, val fog: Boolean, val flat: Boolean = false) {
         val data: FloatBuffer = GlUtil.floatBuffer(capacity * 10)
@@ -588,7 +599,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // Ambient fill prevents crushed shadows without flattening the directional sunlight.
         hemi = .48f + k * .19f + tw * .045f + dl * .08f + red * 1.4f
         // Fog starts later by day, so the distant lights stay readable.
-        fogNear = 8f + k * 3.5f + Gallery.fogPush   // (the element viewer: the fog starts behind the element, see Gallery.fogPush)
+        fogNear = 8f + k * 3.5f + Gallery.fogPush + racePush(true)   // (the element viewer: the fog starts behind the element, see Gallery.fogPush)
     }
 
     /** How long the glass panels have been exactly where they are (they are the one thing the UI animates behind the 3D picture). */
@@ -617,7 +628,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val tune = e.settings.fx
         pp.tune = tune
         pp.sharpen = feat.sharpen * tune.sharp
-        fogFar = (FOG_END * feat.fogFarScale).toFloat() + Gallery.fogPush
+        fogFar = (FOG_END * feat.fogFarScale).toFloat() + Gallery.fogPush + racePush(false)
         shadowActive = shadow != null && feat.shadows && tune.shadows > 0.01f
         if (post.depthFailed && qualityCap.ordinal > Quality.MEDIUM.ordinal) qualityCap = Quality.MEDIUM
         val wantQ = Quality.values()[minOf(e.settings.quality.ordinal, qualityCap.ordinal)]
@@ -786,7 +797,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             // Trees are culled beyond FOG_END + 8. They thin out only inside the fully fogged band: from the distance where the fog is
             // full (the dissolve used to start at FOG_END - 6, where the fog is still partial, so its holes showed as dark dots), at
             // least over the last 3 m.
-            val fadeEnd = (FOG_END + 8).toFloat() + Gallery.fogPush
+            val fadeEnd = (FOG_END + 8).toFloat() + Gallery.fogPush + racePush(false)
             GL.glUniform2f(loc(p, "uTreeFade"), min(fogFar, fadeEnd - 3f), fadeEnd)
             u3(p, "uSky", sky); u3(p, "uGroundC", groundC); u1(p, "uHemi", hemi)
             u3(p, "uMoonDir", moonDirV[0], moonDirV[1], moonDirV[2])
@@ -1773,7 +1784,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         counts.fill(0)
         val fwx = cam.tx - cam.ex; val fwz = cam.tz - cam.ez
         val fl = hypot(fwx, fwz).coerceAtLeast(1e-6)
-        val reach = FOG_END + 8 + Gallery.fogPush
+        val reach = FOG_END + 8 + Gallery.fogPush + racePush(false)
         frustumPlanes(vp, viewPlanes)
         for (b in depthBuckets) b.clear()
         for (p in props) {

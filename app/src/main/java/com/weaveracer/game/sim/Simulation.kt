@@ -29,6 +29,7 @@ import kotlin.math.sqrt
 
 const val CELL = 6.0
 const val RADIUS = 13
+const val RACE_RADIUS = 15   // the pod modes' window of trees (cells): the fog is further out there (see GameRenderer.racePush), and the pod is fast
 const val FOG_END = 38.0
 const val IMPACT_DURATION = 0.5
 const val MAX_IMPACTS = 5   // the 5th tree hit ends the run: four can be survived

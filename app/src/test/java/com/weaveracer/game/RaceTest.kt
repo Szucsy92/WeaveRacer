@@ -14,6 +14,7 @@ import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.sin
+import kotlin.math.abs
 import kotlin.math.cos
 
 class RaceTest {
@@ -171,6 +172,29 @@ class RaceTest {
         repeat(60) { stepSimulation(s, 0.0, 1.0 / 60) }
         assertEquals("a graze is no crash", 0, s.race.crashes)
         assertTrue("speed ${s.race.speed}", s.race.speed > 26.0)
+    }
+
+    @Test fun thePodGoesWhereItPointsLikeTheRunner() {
+        // 1.6.0: on the ground the pod has no sideways speed: its way is its heading at once, however hard it is steered (no drift, no heavy turn)
+        val s = race(Difficulty.NORMAL)
+        s.phase = Phase.RUNNING; s.race.countdown = 0.0
+        s.trees = emptyList()
+        s.race.vx = -sin(s.heading) * 30; s.race.vz = -cos(s.heading) * 30
+        val h0 = s.heading
+        var prevAir = 1.0; var checked = 0
+        repeat(90) {
+            stepSimulation(s, 1.0, 1.0 / 60)
+            if (prevAir <= 0.0 && s.race.air <= 0.0) {
+                val fx = -sin(s.heading); val fz = -cos(s.heading)
+                assertEquals("sideways speed", 0.0, s.race.vx * fz - s.race.vz * fx, 1e-6)
+                checked++
+            }
+            prevAir = s.race.air
+        }
+        assertTrue("grounded frames checked: $checked", checked > 30)
+        // and it turns at the runner's rate: 1.5 rad/s at full steering (1.5 s: 2.25 rad, less what the air took)
+        val turned = abs(h0 - s.heading)
+        assertTrue("turned $turned rad", turned > 1.6 && turned < 2.3)
     }
 
     @Test fun aPadBoosts() {

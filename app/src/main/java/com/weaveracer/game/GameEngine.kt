@@ -408,8 +408,9 @@ class GameEngine(
 
     private fun rebuildWorldIfNeeded() {
         val s = sim
-        // The Race mode moves 3-4 times as fast: the window of trees (78 m round the centre cell, fog at 38 m) is made again only every
-        // third cell (18 m), so it is rebuilt about as often per second as on foot.
+        // The Race mode moves 3-4 times as fast: the window of trees (90 m round the centre cell, RACE_RADIUS; the fog is pushed out to
+        // about 60 m from the chase camera, see GameRenderer.racePush) is made again only every third cell (18 m), so it is rebuilt about as
+        // often per second as on foot.
         val race = s.mode.pod
         val step = if (race) 3 else 1
         val cx = floor(s.x / (CELL * step)).toInt() * step; val cz = floor(s.z / (CELL * step)).toInt() * step
@@ -419,7 +420,7 @@ class GameEngine(
         val level = levelOf(s.difficulty)
         // The forest layout is the same in every universe: nothing re-rolls (no trees popping up in front of the runner) when
         // a black hole is entered or left. Only the hue changes with the universe (4.1.0: the holes and their clearings stay too).
-        var trees = treesAround(cx, cz, level.treeGap)
+        var trees = treesAround(cx, cz, level.treeGap, if (race) RACE_RADIUS else RADIUS)
         if (s.mode == GameMode.FREEROAM) {
             secrets = secretsAround(s.x, s.z)
             gates = gatesAround(s.x, s.z)
@@ -433,7 +434,7 @@ class GameEngine(
             trees = trees.filter { open(it.x, it.z) }
         } else { secrets = emptyList(); gates = emptyList(); dayGates = emptyList() }
         // the pods: the free ride's thinner forest (with its clearings: the water, the rock, the ramps), the course's corridor clear of trunks
-        if (s.mode == GameMode.RIDE) trees = treesAround(cx, cz, RIDE_TREES)
+        if (s.mode == GameMode.RIDE) trees = treesAround(cx, cz, RIDE_TREES, RACE_RADIUS)
         if (s.mode.pod) trees = trees.filter { World.keeps(it) && (s.mode != GameMode.RACE || raceKeeps(it)) }
         if (Gallery.active) trees = galleryScene(trees)
         s.trees = trees
@@ -906,6 +907,8 @@ class GameEngine(
     private var fallBack = 0.0; private var fallBackDone = false
     private var chaseY = 0.0; private var chaseSet = false   // the race camera's height (see raceCamera)
     private var chaseBoom = CHASE_BACK; private var boomSet = false   // how far behind the orb the race camera is now (see chaseReach)
+    /** How far behind the orb the race camera is now (m): the renderer pushes the fog out by it (GameRenderer.racePush). */
+    val cameraBack: Double get() = chaseBoom
     private val camTrees = ArrayList<Tree>(32)                        // the trunks near the boom, gathered once a frame
 
     /**
@@ -984,7 +987,7 @@ class GameEngine(
         val bump = if (s.impact > 0) sin((1 - s.impact / IMPACT_DURATION) * PI) * s.impactSide else 0.0
         val running = s.phase == Phase.RUNNING
         val steering = steeringNow
-        lean += ((if (running) steering else 0.0) - lean) * min(1.0, raw * 5.0)
+        lean += ((if (running) steering else 0.0) - lean) * min(1.0, raw * (if (running) 15.0 else 2.0))   // (1.6.0: as quick as the runner's, it was 5)
         val canLook = s.phase == Phase.MENU || s.phase == Phase.FALLEN || s.pause != PauseState.NONE
         menuLook += ((if (canLook) steering * .5 else 0.0) - menuLook) * min(1.0, raw * (if (canLook) 1.4 else 6.0))
         val vh = s.heading + menuLook
@@ -1018,10 +1021,9 @@ class GameEngine(
         val pitchGoal = if (r.air > 0) (r.vy / max(8.0, r.speed)) * 18 * .55 else ahead * .6
         lookPitch += (pitchGoal.coerceIn(-9.0, 9.0) - lookPitch) * min(1.0, raw * 4.0)
         c.ty = podY + 1.0 + lookPitch   // (it looks down a little: the orb is in the lower middle of the picture, the way ahead above it)
-        val slipK = (r.slip / 10.0).coerceIn(0.0, 1.0)
         c.rotX = bump * .09 + hum * 1.5
-        c.rotY = -lean * .05
-        c.rotZ = -lean * (.13 + .05 * slipK) + bump * .14
+        c.rotY = -lean * .06
+        c.rotZ = -lean * .065 + bump * .14   // (1.6.0: the runner's lean; it rolled twice as much in a drift)
         lampX = s.x + fx * .6; lampY = podY + 1.25; lampZ = s.z + fz * .6   // (the lamp stays with the orb, not with the camera behind it)
         lampK += (1.0 - lampK) * min(1.0, raw * 10)
         lampIntensity = LAMP_INTENSITY * lampK

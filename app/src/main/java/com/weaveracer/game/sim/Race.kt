@@ -39,9 +39,9 @@ const val RACE_CRUISE_ACCEL = 6.0   // (m/s2) with no pedal the pod runs on by i
 const val RACE_COAST = 0.35         // (1/s) over the Woodland pace and off the accelerator, the excess speed dies away at this rate (the accelerator is a plus, it is not kept)
 const val RACE_BRAKE_SOFT = 14.0    // (m/s2) the player's brake: gentle, the pod can be accelerated back at once...
 const val RACE_BRAKE_FLOOR = 0.5    // ...and it never brakes under this share of the Woodland pace (it does not stop)
-const val RACE_TURN = 1.35          // (rad/s) how fast the pod turns at full steering
-const val RACE_GRIP = 2.6           // (1/s) how quickly its way swings round to where it points: below this it drifts
-const val RACE_SCRUB = 0.55         // the share of the sideways speed a drift wipes off (the rest swings round with the grip)
+const val RACE_TURN = FREEROAM_TURN // (rad/s) how fast the pod turns at full steering: the runner's own (1.6.0; it was 1.35 with a drift on top)
+const val RACE_AIR_TURN = 0.8       // the share of it in the air (it was 0.45)
+const val RACE_GRIP = 2.6           // (1/s) in the AIR only: how quickly its way swings round to where it points (on the ground the pod goes where it points, at once)
 const val POD_RADIUS = 0.9          // (m) the pod is one sphere for trunks and rock: the orb is drawn 0.85 m in radius (RIVAL_ORB_SIZE), plus its glass. Nothing sticks out of it (since 1.3.1 the old engines 4.2 m ahead are gone)
 const val POD_ROCK_MARGIN = 0.1     // (m) the rock and the glass keep the sphere's middle this much further than its radius
 const val TREE_BOUNCE = 0.3         // a trunk throws the orb back like a ball, but softly (1.5.0; it was 0.6): at most this share of the speed into it comes back, only on a head-on hit
@@ -534,7 +534,7 @@ fun podPhysics(b: PodBody, steer: Double, sub: Double, top: Double, drive: Doubl
     val turbo = if (r.turbo > 0) RACE_TURBO else 1.0
     val grounded = r.air <= 0.0
     // in the air it turns less and the engines push less (it still hovers on its thrust, but there is nothing to push against)
-    b.heading -= steer * RACE_TURN * sub * (if (grounded) 1.0 else 0.45)
+    b.heading -= steer * RACE_TURN * sub * (if (grounded) 1.0 else RACE_AIR_TURN)
     val fx = -sin(b.heading); val fz = -cos(b.heading)     // where the pod points
     // the speed along and across where it points
     var along = r.vx * fx + r.vz * fz
@@ -561,12 +561,11 @@ fun podPhysics(b: PodBody, steer: Double, sub: Double, top: Double, drive: Doubl
         if (along < cruise) along = min(cruise, along + RACE_CRUISE_ACCEL * sub * (if (grounded) 1.0 else 0.3))
         else if (dr == 0.0 && along <= lim) along -= (along - cruise) * RACE_COAST * sub
     }
-    // grip: the sideways speed dies away; part of it is lost (a drift costs speed), the rest swings round into the way it points
-    // (in the air there is no grip: it flies on the way it was going)
-    val keep = exp(-RACE_GRIP * sub * (if (grounded) 1.0 else 0.1))
-    val lost = abs(across) * (1 - keep)
-    across *= keep
-    if (along < lim) along = min(lim, along + lost * (1 - RACE_SCRUB))   // (never over the top speed through a drift)
+    // the way it goes (1.6.0, as the runner moves: his speed is along his heading, always): ON THE GROUND there is no sideways speed at all, so no drift
+    // and no heavy turn: the way the pod goes is the way it points, at once. (A bounce off a trunk or another pod leaves its sideways part behind: it is
+    // the speed along the new heading that is kept.) In the air there is no grip: it flies on the way it was going, the nose turning meanwhile.
+    if (grounded) across = 0.0
+    else across *= exp(-RACE_GRIP * sub * 0.1)
     r.slip = abs(across)
     r.vx = fx * along + fz * across
     r.vz = fz * along - fx * across
