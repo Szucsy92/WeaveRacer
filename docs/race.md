@@ -12,9 +12,11 @@ length, 12 m long and 5.2 m wide.
   34 / 38 / 42 m/s on Easy / Normal / Hard. A boost pad: x1.32 top speed and thrust for 2.4 s.
 - Steering turns the pod at up to 1.35 rad/s. Its velocity follows where it points with a grip of 2.6 /s: a hard turn at speed makes it
   drift, and 55 % of the sideways speed is lost (never more than the top speed is kept).
-- Three bodies meet the trunks: the cockpit (0.85 m) and the two engines (0.6 m, 4.2 m ahead, 1.35 m to either side). A trunk pushes
-  it out; the speed into it is reflected softly; a hit at over 6 m/s into it is a crash: a third of the speed is left, the camera kicks,
-  the phone buzzes, the music is dazed (as in the runner). No hit ends the race.
+- One body meets the trunks and the rock (1.3.1): the orb, a sphere of `POD_RADIUS` 0.9 m (the drawn orb is 0.85 m, plus its glass). Nothing sticks out of it.
+  (Before 1.3.1 the pod still had the old three-body shape: the cockpit and two engines 4.2 m ahead and 1.35 m aside, so trunks were hit
+  well before the orb touched them, and the orb was shoved about by things nobody could see.) A trunk pushes it out; the speed into it is
+  reflected softly; a hit at over 6 m/s into it is a crash: a third of the speed is left, the camera kicks, the phone buzzes, the music is
+  dazed (as in the runner). The rock and the tube's glass keep its middle `POD_RADIUS + POD_ROCK_MARGIN` away. No hit ends the race.
 - Substeps at 240 Hz (it is fast and the trunks are thin).
 
 ## The race
@@ -24,8 +26,10 @@ the record and the fastest lap (kept in the settings store: `race_best_ms`, `rac
 
 ## The look and the sound
 - Camera (1.2.0, a chase camera): `CHASE_BACK` 6.5 m behind the orb and `CHASE_UP` 3.3 m over the ground it rides on (1.9 m in a glass tube), looking where the
-  orb points and a little down, banking with the steering, a hum with the speed, a kick at a crash. It never enters a trunk (`keepEyeOutOfTrunks`) and stays under
-  the crowns: for every tree whose crown reaches over it (`CROWN_REACH` 4.6 m x scale, blended in over `CROWN_FADE` 3 m) the height is capped at the crown's
+  orb points and a little down, banking with the steering, a hum with the speed, a kick at a crash. It cannot be caught in anything (1.3.1, a spring arm: `GameEngine.chaseReach`): a sweep from the orb back along the view, every `CHASE_STEP` 0.4 m, ends at
+  the first trunk (bark + `CAM_CLEAR` 0.6 m), rock wall, tube glass or rising ground (`CAM_GROUND` 0.6 m under the line of the arm) it meets, so the arm gets shorter
+  (never under `CHASE_MIN_BACK` 1.8 m) instead of the eye being pushed sideways into the next trunk; it comes in at once and goes out again over about half a second.
+  It stays under the crowns: for every tree whose crown reaches over it (`CROWN_REACH` 4.6 m x scale, blended in over `CROWN_FADE` 3 m) the height is capped at the crown's
   underside (`CROWN_UNDER` 6.0 m x scale, less `CROWN_MARGIN` .6 m); down at once, up eased; never lower than 1.5 m over the orb's ground or 1 m over the ground under it.
   (Before 1.2.0: 1.05 m over the ground under the pod, in the cockpit.)
 - Orbs (1.2.0): the player's pod and the rivals are glass orbs with a comet tail; five colours to pick (`ui.OrbChoice`), sent to the others (docs/multiplayer.md).

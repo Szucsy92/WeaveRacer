@@ -32,10 +32,8 @@ const val RACE_BRAKE = 26.0         // (m/s2) the brake (the left side of the sc
 const val RACE_TURN = 1.35          // (rad/s) how fast the pod turns at full steering
 const val RACE_GRIP = 2.6           // (1/s) how quickly its way swings round to where it points: below this it drifts
 const val RACE_SCRUB = 0.55         // the share of the sideways speed a drift wipes off (the rest swings round with the grip)
-const val POD_RADIUS = 0.85         // (m) the cockpit's reach for trunks
-const val POD_ENGINE_AHEAD = 4.2    // (m) the engines are this far ahead of the cockpit...
-const val POD_ENGINE_SIDE = 1.35    // (m) ...and this far to either side
-const val POD_ENGINE_RADIUS = 0.6   // (m) their reach for trunks
+const val POD_RADIUS = 0.9          // (m) the pod is one sphere for trunks and rock: the orb is drawn 0.85 m in radius (RIVAL_ORB_SIZE), plus its glass. Nothing sticks out of it (since 1.3.1 the old engines 4.2 m ahead are gone)
+const val POD_ROCK_MARGIN = 0.1     // (m) the rock and the glass keep the sphere's middle this much further than its radius
 const val RACE_CRASH_KEEP = 0.32    // a crash leaves this share of the speed
 const val RACE_CRASH_COOL = 0.45    // (s) a second crash cannot count sooner
 const val RACE_PAD_LEN = 12.0       // (m) a boost pad's length along the course
@@ -443,7 +441,7 @@ fun podPhysics(b: PodBody, steer: Double, sub: Double, top: Double, drive: Doubl
 fun podWorld(b: PodBody, sub: Double, now: Double): Double {
     val r = b.race
     var hit = 0.0
-    val push = World.pushOut(b.x, b.z, r.y, POD_RADIUS + 0.9, r.inTube)
+    val push = World.pushOut(b.x, b.z, r.y, POD_RADIUS + POD_ROCK_MARGIN, r.inTube)
     if (push != null) {
         val (px, pz) = push
         val l = hypot(px, pz)
@@ -668,38 +666,32 @@ private fun aiTrunks(rv: Rival) {
     }
 }
 
-/** The player's pod's three bodies against the trunks near it: a hit bounces it off and takes most of its speed. */
+/** The player's orb (one sphere, POD_RADIUS) against the trunks near it: a hit bounces it off and takes most of its speed. */
 private fun podCrash(s: Simulation) {
     val r = s.race
-    val fx = -sin(s.heading); val fz = -cos(s.heading)
     val rx = cos(s.heading); val rz = -sin(s.heading)
-    val near = s.nearRunner.get(s, s.x + fx * 2.0, s.z + fz * 2.0)
-    for (k in 0..2) {
-        val px = s.x + (if (k == 0) 0.0 else fx * POD_ENGINE_AHEAD + rx * POD_ENGINE_SIDE * (if (k == 1) -1 else 1))
-        val pz = s.z + (if (k == 0) 0.0 else fz * POD_ENGINE_AHEAD + rz * POD_ENGINE_SIDE * (if (k == 1) -1 else 1))
-        val reach = if (k == 0) POD_RADIUS else POD_ENGINE_RADIUS
-        for (t in near) {
-            val (ax, az) = t.collisionRadii
-            val trunk = (ax + az) * 0.5
-            val dx = px - t.x; val dz = pz - t.z
-            val d = hypot(dx, dz)
-            val need = trunk + reach
-            if (d >= need) continue
-            val nx = if (d > 1e-6) dx / d else rx; val nz = if (d > 1e-6) dz / d else rz
-            // out of the trunk, and the speed into it reflected softly; what runs along it is mostly kept, unless it is a real hit
-            s.x += nx * (need - d); s.z += nz * (need - d)
-            val into = r.vx * nx + r.vz * nz
-            if (into < 0) {
-                val hard = -into > 6.0
-                r.vx -= 1.25 * into * nx; r.vz -= 1.25 * into * nz
-                val keep = if (hard) RACE_CRASH_KEEP else 0.85
-                r.vx *= keep; r.vz *= keep
-                if (hard && r.crashCool <= 0) {
-                    r.crashes++; r.crashCool = RACE_CRASH_COOL; r.lastCrash = s.elapsed
-                    s.hits++
-                    s.impact = IMPACT_DURATION
-                    s.impactSide = if (nx * rx + nz * rz >= 0) 1 else -1
-                }
+    val near = s.nearRunner.get(s, s.x, s.z)
+    for (t in near) {
+        val (ax, az) = t.collisionRadii
+        val trunk = (ax + az) * 0.5
+        val dx = s.x - t.x; val dz = s.z - t.z
+        val d = hypot(dx, dz)
+        val need = trunk + POD_RADIUS
+        if (d >= need) continue
+        val nx = if (d > 1e-6) dx / d else rx; val nz = if (d > 1e-6) dz / d else rz
+        // out of the trunk, and the speed into it reflected softly; what runs along it is mostly kept, unless it is a real hit
+        s.x += nx * (need - d); s.z += nz * (need - d)
+        val into = r.vx * nx + r.vz * nz
+        if (into < 0) {
+            val hard = -into > 6.0
+            r.vx -= 1.25 * into * nx; r.vz -= 1.25 * into * nz
+            val keep = if (hard) RACE_CRASH_KEEP else 0.85
+            r.vx *= keep; r.vz *= keep
+            if (hard && r.crashCool <= 0) {
+                r.crashes++; r.crashCool = RACE_CRASH_COOL; r.lastCrash = s.elapsed
+                s.hits++
+                s.impact = IMPACT_DURATION
+                s.impactSide = if (nx * rx + nz * rz >= 0) 1 else -1
             }
         }
     }

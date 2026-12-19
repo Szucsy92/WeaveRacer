@@ -905,6 +905,61 @@ class GameEngine(
 
     private var fallBack = 0.0; private var fallBackDone = false
     private var chaseY = 0.0; private var chaseSet = false   // the race camera's height (see raceCamera)
+    private var chaseBoom = CHASE_BACK; private var boomSet = false   // how far behind the orb the race camera is now (see chaseReach)
+    private val camTrees = ArrayList<Tree>(32)                        // the trunks near the boom, gathered once a frame
+
+    /**
+     * The chase camera's arm (1.3.1): how far behind the orb (m, at most CHASE_BACK) the eye may sit. A sweep from the orb back along the view:
+     * the first place where a trunk (bark + CAM_CLEAR), the rock of a ridge or canyon wall, a tube's glass or the rising ground comes within
+     * the camera's reach ends it, so the camera is never in or behind anything it could be stuck in. It comes in at once and goes out again
+     * gently (see [raceCamera]). Never shorter than CHASE_MIN_BACK.
+     */
+    private fun chaseReach(s: Simulation, vh: Double, up: Double): Double {
+        val r = s.race
+        val bx = sin(vh); val bz = cos(vh)
+        camTrees.clear()
+        val gather = CHASE_BACK + CAM_CLEAR + 5.0
+        for (tree in s.trees) {
+            if (s.cleared.contains(tree.id)) continue
+            val dx = tree.x - s.x; val dz = tree.z - s.z
+            if (dx * dx + dz * dz <= gather * gather) camTrees.add(tree)
+        }
+        var t = CHASE_STEP
+        var free = CHASE_BACK
+        while (t <= CHASE_BACK + 1e-6) {
+            val px = s.x + bx * t; val pz = s.z + bz * t
+            var blocked = false
+            for (tree in camTrees) {
+                val (ax, az) = tree.collisionRadii
+                val need = (ax + az) * 0.5 - BODY_RADIUS + CAM_CLEAR
+                val dx = px - tree.x; val dz = pz - tree.z
+                if (dx * dx + dz * dz < need * need) { blocked = true; break }
+            }
+            if (!blocked && World.pushOut(px, pz, podY, CAM_CLEAR + 0.5, r.inTube) != null) blocked = true
+            if (!blocked) {
+                // the line of the boom rises from the orb's eye height to the camera's: ground over it (a crest behind) ends it too
+                val line = podY + 1.0 + (up - 1.0) * (t / CHASE_BACK)
+                if (World.surface(px, pz, r.inTube) + CAM_GROUND > line) blocked = true
+            }
+            if (blocked) { free = t - CHASE_STEP; break }
+            t += CHASE_STEP
+        }
+        return free.coerceAtLeast(CHASE_MIN_BACK)
+    }
+
+    /** The last resort when even the shortest arm ends in a trunk: the eye is pushed out of the bark's circle (plus CAM_CLEAR) of the trunks [camTrees] holds. */
+    private fun eyeOutOfBoomTrees(c: CameraPose) {
+        for (tree in camTrees) {
+            val (ax, az) = tree.collisionRadii
+            val need = (ax + az) * 0.5 - BODY_RADIUS + CAM_CLEAR
+            val dx = c.ex - tree.x; val dz = c.ez - tree.z
+            val d2 = dx * dx + dz * dz
+            if (d2 >= need * need) continue
+            val d = sqrt(d2)
+            if (d < 1e-6) { c.ex += need; continue }
+            c.ex = tree.x + dx / d * need; c.ez = tree.z + dz / d * need
+        }
+    }
 
     /**
      * The Race mode's eye: in the pod's cockpit, a metre over the smoothed ground, looking where the pod points (in a drift the world slides
@@ -936,9 +991,13 @@ class GameEngine(
         // The chase camera (1.2.0): behind the pod and above it, so the player's own orb and the others are in view. It keeps out of the trunks
         // and under the crowns: the height is capped by the underside of every crown it is under (blended in over CROWN_FADE m, so nothing jumps;
         // coming down is at once, going up eases), and never below the ground.
-        c.ex = s.x + sin(vh) * CHASE_BACK; c.ez = s.z + cos(vh) * CHASE_BACK
-        keepEyeOutOfTrunks(c, s)
-        var cap = podY + (if (r.inTube) CHASE_UP_TUBE else CHASE_UP)
+        val up = if (r.inTube) CHASE_UP_TUBE else CHASE_UP
+        val arm = chaseReach(s, vh, up)
+        // the arm comes in at once (the eye is never in a trunk or rock) and goes out again over about half a second
+        if (!boomSet || arm < chaseBoom) { chaseBoom = arm; boomSet = true } else chaseBoom += (arm - chaseBoom) * min(1.0, raw * 2.5)
+        c.ex = s.x + sin(vh) * chaseBoom; c.ez = s.z + cos(vh) * chaseBoom
+        if (chaseBoom <= CHASE_MIN_BACK + 1e-6) eyeOutOfBoomTrees(c)
+        var cap = podY + up
         for (tree in s.trees) {
             val dx = c.ex - tree.x; val dz = c.ez - tree.z
             val reach = CROWN_REACH * tree.scale
@@ -1103,6 +1162,10 @@ class GameEngine(
         const val CHASE_UP_TUBE = 1.9      // (lower in a glass tube under a lake)
         const val CHASE_MIN_UP = 1.5       // never lower than this over the orb's ground, so the orb stays in view
         const val CHASE_GROUND = 1.0       // nor lower than this over the ground under the camera itself
+        const val CHASE_MIN_BACK = 1.8     // the arm is never shorter than this (m): the orb stays in view, the eye never in it
+        const val CHASE_STEP = 0.4         // the arm's sweep looks every this many metres
+        const val CAM_CLEAR = 0.6          // the camera keeps this far from the bark of a trunk (m), more than the near plane and the sway
+        const val CAM_GROUND = 0.6         // and this far over the ground behind it
         const val CROWN_UNDER = 6.0        // the underside of a crown over its tree's ground, at scale 1 (the lowest is the pine's, about 7.4 x scale; the oak's is higher)
         const val CROWN_MARGIN = .6        // the camera stays this far under it (m)
         const val CROWN_REACH = 4.6        // how far from the trunk a crown reaches at scale 1 (m)

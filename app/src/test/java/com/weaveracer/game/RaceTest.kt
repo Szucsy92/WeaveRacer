@@ -113,6 +113,23 @@ class RaceTest {
         assertTrue(s.impact > 0 || s.race.crashes == 1)
     }
 
+    @Test fun theOrbIsOneSphereForTrunks() {
+        // 1.3.1: the pod is the orb, one sphere of POD_RADIUS; nothing sticks out ahead or to the sides (the old engines did: 4.2 m ahead, 1.35 m aside)
+        val s = race(Difficulty.NORMAL)
+        s.phase = Phase.RUNNING; s.race.countdown = 0.0
+        val fx = -sin(s.heading); val fz = -cos(s.heading)
+        val rx = cos(s.heading); val rz = -sin(s.heading)
+        val t = Tree(s.x + fx * 20, s.z + fz * 20, 1.0, "t")
+        s.trees = listOf(t)
+        val (ax, az) = t.collisionRadii
+        val lat = (ax + az) / 2 + POD_RADIUS + 0.25    // the sphere passes the trunk with a quarter metre to spare
+        s.x -= rx * lat; s.z -= rz * lat               // the trunk is at the pod's right, the pod goes straight
+        s.race.vx = fx * 30; s.race.vz = fz * 30
+        repeat(60) { stepSimulation(s, 0.0, 1.0 / 60) }
+        assertEquals("a pass with room to spare is no crash", 0, s.race.crashes)
+        assertTrue("speed ${s.race.speed}", s.race.speed > 28.0)
+    }
+
     @Test fun aPadBoosts() {
         val s = race(Difficulty.NORMAL); val f = Forest(s)
         s.phase = Phase.RUNNING; s.race.countdown = 0.0
