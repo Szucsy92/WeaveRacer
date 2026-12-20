@@ -822,7 +822,7 @@ private fun MultiContent(n: NetUi, net: RaceNet, difficulty: Difficulty, ride: B
                 Pill("Cancel", on = false) { net.cancel() }
             }
             else -> Pill("${if (ride) "Ride together" else "Challenge"}${if (picked.isNotEmpty()) " (${picked.size})" else ""}  ·  ${difficulty.name.lowercase().replaceFirstChar { it.uppercase() }}", on = true, enabled = picked.isNotEmpty()) {
-                net.challenge(n.friends.filter { it.code in picked }.map { it.code }, RaceRules(RACE_LAPS, difficulty.ordinal, if (ride) 0 else 1, Tracks.random(-1)))
+                net.challenge(n.friends.filter { it.code in picked }.map { it.code }, RaceRules(RACE_LAPS, difficulty.ordinal, if (ride) 0 else 1, Courses.pickNext(RaceTrack.index)))
             }
         }
         (hint ?: n.message)?.let { Text(it, color = Color(0xFFEAFF40), fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp)) }

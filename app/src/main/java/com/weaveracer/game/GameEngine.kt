@@ -13,7 +13,6 @@ import com.weaveracer.game.audio.OrbDrone
 import com.weaveracer.game.gallery.Gallery
 import com.weaveracer.game.gallery.GalleryItem
 import com.weaveracer.game.audio.Sting
-import com.weaveracer.game.data.DEFAULT_TREES
 import com.weaveracer.game.data.Settings
 import com.weaveracer.game.data.SettingsRepo
 import com.weaveracer.game.diag.RunLog
@@ -26,6 +25,7 @@ import com.weaveracer.game.input.TouchSteer
 import com.weaveracer.game.input.touchTarget
 import com.weaveracer.game.net.RaceNet
 import com.weaveracer.game.net.Session
+import com.weaveracer.game.data.DEFAULT_TREES
 import com.weaveracer.game.sim.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -110,8 +110,6 @@ class GameEngine(
 ) {
     private val trace = RunTrace(runLog).also { it.enabled = false }   // off until the settings say otherwise
     val sim = Simulation()
-    private var lastRaceTrack = -1
-    init { Tuning.trees = DEFAULT_TREES / 100.0 }   // (1.8.0: the forest is thinned to 21 % as it comes, the developer slider moves it 0..100)
     val camera = CameraPose()
     /** Where the UI's glass panels are, for the effect pass's backdrop blur. */
     val glass = GlassState()
@@ -161,6 +159,8 @@ class GameEngine(
     private var stage = SurviveStage.LIT
     private var lastOrbSpawn = 0.0
     private var pollenGeneration = 0
+    private var lastRaceTrack = -1
+    init { Tuning.trees = DEFAULT_TREES / 100.0 }   // (1.8.0: the forest is thinned to 21 % as it comes, the developer slider moves it 0..100)
     private var keyCx = Int.MIN_VALUE; private var keyCz = Int.MIN_VALUE; private var keyUniverse = Int.MIN_VALUE
     private var pollenUniverse = Int.MIN_VALUE
     private var lastPowerUp: PowerUpType? = null
@@ -249,10 +249,9 @@ class GameEngine(
         applySelection()
         // single player: three computer pods behind you
         s.raceField = if (s.mode == GameMode.RACE) aiField(AI_RIVALS, s.difficulty, settings.orbColour) else emptyList(); s.raceSlot = 0
-        // 1.8.0: a course picked at random for each race (never the one just raced)
-        if (s.mode == GameMode.RACE) { s.trackId = Tracks.random(lastRaceTrack); lastRaceTrack = s.trackId }
+        // a different course every game (1.8.0): one of the eight, at random, never the one just raced (beginRun puts the pod on its grid, and so selects it)
+        if (s.mode == GameMode.RACE) { s.trackId = Courses.pickNext(lastRaceTrack); lastRaceTrack = s.trackId; s.cell = ""; keyCx = Int.MIN_VALUE }
         beginRun(s)
-        keyCx = Int.MIN_VALUE   // (the trees of the new course are made again)
         touch = 0.0; touchHold = null; touchSteer.reset(); tilt = 0.0
         recenterTilt()
         // The relics come back every run (beginRun cleared them); only the best count is kept.
@@ -296,14 +295,13 @@ class GameEngine(
         val mine = ss.entries.firstOrNull { it.dev == n.me.dev } ?: return
         s.pause = PauseState.NONE
         s.mode = if (ss.rules.course == 1) GameMode.RACE else GameMode.RIDE   // (0: the free ride together, 1: the course race)
+        s.trackId = Courses.norm(ss.rules.track)   // (the host's course: the same on every phone; an older phone sends none: the first)
         s.difficulty = Difficulty.values()[ss.rules.difficulty.coerceIn(0, 2)]
-        s.trackId = Tracks.norm(ss.rules.track)   // (the host's course: the same on every phone)
         s.raceField = ss.entries.filter { it.dev != mine.dev }.map { RivalSpec(it.dev, it.name, RivalKind.REMOTE, it.slot, colour = it.colour) }
         netColour = mine.colour
         s.raceSlot = mine.slot
-        s.cell = ""
+        s.cell = ""; keyCx = Int.MIN_VALUE
         beginRun(s)
-        keyCx = Int.MIN_VALUE
         val late = lateMs / 1000.0
         if (late > 1.15) { s.phase = Phase.RUNNING; s.phaseTime = 0.0; s.race.countdown = max(0.0, RACE_COUNTDOWN - (late - 1.15)) }
         else if (late > 0) s.phaseTime = late

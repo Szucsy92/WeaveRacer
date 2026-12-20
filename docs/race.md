@@ -62,3 +62,20 @@ More courses, a pod model (they are drawn as light), damage, braking (the pod al
 
 - Since 1.6.0 the pod moves like the Woodland runner: on the ground its way is its heading, at once (no drift, no sideways speed; `podPhysics`), turning at the runner's rate (`RACE_TURN` = `FREEROAM_TURN`). Only in the air does it fly on the way it was going. The fog is pushed out by the chase camera's distance and a little more (`GameRenderer.racePush`), so the view ahead of the orb is as long as the runner's, and a bit longer.
 - Rock (a hill's flank, a canyon wall) and the tube's glass guide the pod the same way (1.7.0): it slides along them. The developer settings have a Trees slider (100 % as built .. 0 %).
+
+## The courses (1.8.0)
+
+Eight routes, chosen at random for each game (never the same twice in a row; with friends the host picks and the number goes out as `RaceRules.track`). Each is a closed line of straights and arcs (`sim/Courses.kt`, `CourseSpec`); positions along it are arc lengths from the start line. The elements stand on its straights, so the way through each is clear:
+
+| Course | Length | Character |
+|---|---|---|
+| Jump Park | 2.19 km | a big rounded rectangle: ramp trios across the course, a double jump, a slalom of single ramps, a hill to ride over, a gorge |
+| Canyon Run | 2.17 km | a kidney: a winding canyon with waterfalls (the line follows its S), a gorge, a hill, jumps |
+| Tunnel Ridge | 2.36 km | a hexagon: two tunnels through ridges (a waterfall over one mouth), two hills, a jump out into the open |
+| Lake Dive | 2.01 km | a pentagon: the glass tube across a lake (the line dives under the water), a hill, a gorge, jumps |
+| Forest Loop | 1.72 km | a curved round (1.9.0): hills and gorges alternating, one roomy tunnel, jump rows between them |
+| Gorge Run | 1.65 km | three lobes: three long gorges with a roomy tunnel between each, kickers at the exits |
+| Wave Hopper | 1.72 km | a wavy round: short steep hills to fly off, seven jump rows, pads that feed the jumps, one gorge |
+| Tunnel Drive | 1.63 km | an egg with a long straight: two tunnels in a row on it, one more before it, hills, gorges, jumps |
+
+The start stretch (90 m before the line, 60 m after) is straight, flat and bare on all of them. Boost pads stand on straights. The edge glow narrows where the way does (`RaceTrack.edge`), and the computer pods keep to the middle of a narrow way. To add a course: write its `CourseSpec` (corners with their arc radii, or a `PolarShape`; the elements by arc length), run `CoursesTest` (it checks the closed line, the straight start, that each element lies on a straight and clear of the rest of the course, and that the line is free of rock).

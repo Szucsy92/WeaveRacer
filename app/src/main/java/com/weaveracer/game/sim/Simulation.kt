@@ -836,8 +836,6 @@ class Simulation : PodBody {
     override var x = 0.0; override var z = 0.0; override var heading = 0.0; var distance = 0.0; var elapsed = 0.0; var phaseTime = 0.0
     /** The pod's pedals (Weave Racer: the right side of the screen is the accelerator, the left the brake; the engine sets them each frame). With neither the speed is kept. */
     var throttle = true; var brake = false
-    /** The course of the course race (1.8.0: one of [Tracks]; the engine picks one at random for each race, a race with friends has the host's). */
-    var trackId = 0
     var phase = Phase.MENU; var hits = 0; var cooldown = 0.0; var impact = 0.0; var impactSide = 1
     var pushX = 0.0; var pushZ = 0.0; var lastTree = ""; var cell = ""
     var trees: List<Tree> = emptyList()
@@ -857,6 +855,8 @@ class Simulation : PodBody {
     /** The rival pods of this race (built from [raceField] on the grid), who they are, and the player's place on the grid. */
     val rivals = ArrayList<Rival>()
     var raceField: List<RivalSpec> = emptyList()
+    /** The course of the course race (1.8.0: a number among [Courses]; the engine picks one at random for each race, a race with friends has the host's). */
+    var trackId = 0
     var raceSlot = 0
     var mode = GameMode.CLASSIC; var powerUp: PowerUpType? = null; var powerUpTime = 0.0; var waveSpeed = BASE_SPEED
     var threat = 0.0

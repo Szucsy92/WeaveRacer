@@ -244,6 +244,9 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private var ringMesh: Mesh? = null
     private val identity = FloatArray(16).also { Matrix.setIdentityM(it, 0) }
     private val rampU = FloatArray(64); private val lakeU = FloatArray(16)
+    private val relA = FloatArray(ReliefPiece.MAX * 4); private val relB = FloatArray(ReliefPiece.MAX * 4); private var relEpoch = -1
+    private val crAmp = FloatArray(4); private val crK = FloatArray(4); private val crPh = FloatArray(4); private var crR0 = 0f
+    private val crF = FloatArray(PolarGround.MAX_FEATURES * 4); private var polarOn = 0f
     private var featX = 1e9; private var featZ = 1e9
     private var lastNs = 0L
     /** True while the menu / pause screen is still and drawn at 30 fps. */
@@ -834,13 +837,15 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             worldUniforms(s)
             GL.glUniform4fv(loc(groundProg, "uRamp[0]"), 16, rampU, 0)
             GL.glUniform4fv(loc(groundProg, "uLake[0]"), 4, lakeU, 0)
-            GL.glUniform1f(loc(groundProg, "uCourseOn"), if (World.courseMode) 1f else 0f)   // the course's own hills and gorges (CourseRelief)
-            courseUniforms()
+            GL.glUniform1f(loc(groundProg, "uCourseOn"), if (World.courseMode) 1f else 0f)   // the course's own hills and gorges (ReliefPiece)
+            GL.glUniform4fv(loc(groundProg, "uRelA[0]"), ReliefPiece.MAX, relA, 0)
+            GL.glUniform4fv(loc(groundProg, "uRelB[0]"), ReliefPiece.MAX, relB, 0)
+            GL.glUniform1f(loc(groundProg, "uPolarOn"), polarOn)   // a curved course: its hills and gorges follow the curve (PolarGround)
             GL.glUniform4f(loc(groundProg, "uCrAmp"), crAmp[0], crAmp[1], crAmp[2], crAmp[3])
             GL.glUniform4f(loc(groundProg, "uCrK"), crK[0], crK[1], crK[2], crK[3])
             GL.glUniform4f(loc(groundProg, "uCrPh"), crPh[0], crPh[1], crPh[2], crPh[3])
             GL.glUniform1f(loc(groundProg, "uCrR0"), crR0)
-            GL.glUniform4fv(loc(groundProg, "uCrF[0]"), CourseRelief.MAX_FEATURES, crF, 0)
+            GL.glUniform4fv(loc(groundProg, "uCrF[0]"), PolarGround.MAX_FEATURES, crF, 0)
             material(groundProg, Palette.ground, mode = 3, rough = .95f, maps = true, ns = .5f)
             bindMaps(floorTex, floorN, floorR)
             GL.glBindVertexArray(groundVao)
@@ -1908,30 +1913,27 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
     // ---- the open world: the ground's features, the rock, the water, the tubes (0.3.0) ----
     /** The ramps and lakes near the player for the ground shader (the same as World's: the ground there has the same shape). */
-    private var crDef: TrackDef? = null
-    private val crAmp = FloatArray(4); private val crK = FloatArray(4); private val crPh = FloatArray(4)
-    private var crR0 = 0f
-    private val crF = FloatArray(CourseRelief.MAX_FEATURES * 4)
-    private var worldVer = -1
-
-    /** The course in use for the ground shader (1.8.0: its radius waves and its hills and gorges; filled again when the course changes). */
-    private fun courseUniforms() {
-        val d = RaceTrack.def
-        if (d === crDef) return
-        crDef = d
-        crAmp.fill(0f); crK.fill(0f); crPh.fill(0f)
-        for ((i, h) in d.harm.withIndex()) { if (i >= 4) break; crAmp[i] = h.amp.toFloat(); crK[i] = h.k.toFloat(); crPh[i] = h.phase.toFloat() }
-        crR0 = d.r0.toFloat()
-        crF.fill(0f)
-        for (i in 0 until CourseRelief.MAX_FEATURES) crF[i * 4 + 3] = -1f
-        for ((i, f) in d.relief.withIndex()) {
-            if (i >= CourseRelief.MAX_FEATURES) break
-            crF[i * 4] = f.center.toFloat(); crF[i * 4 + 1] = f.halfLen.toFloat(); crF[i * 4 + 2] = f.height.toFloat(); crF[i * 4 + 3] = if (f.gorge) 1f else 0f
-        }
-    }
-
     private fun worldUniforms(s: Simulation) {
-        if (worldVer != World.version) { worldVer = World.version; featX = 1e9 }   // (1.8.0: another course: the ramps near are another list)
+        if (relEpoch != RaceTrack.epoch) {   // (a new course: its pieces of ground, and everything the near features were)
+            relEpoch = RaceTrack.epoch; featX = 1e9
+            relA.fill(0f); relB.fill(0f)
+            for ((i, p) in RaceTrack.course.reliefs.withIndex()) {
+                relA[i * 4] = p.x.toFloat(); relA[i * 4 + 1] = p.z.toFloat(); relA[i * 4 + 2] = p.dx.toFloat(); relA[i * 4 + 3] = p.dz.toFloat()
+                relB[i * 4] = p.half.toFloat(); relB[i * 4 + 1] = p.height.toFloat(); relB[i * 4 + 2] = if (p.gorge) 1f else 0f
+            }
+            crAmp.fill(0f); crK.fill(0f); crPh.fill(0f); crF.fill(0f)
+            for (i in 0 until PolarGround.MAX_FEATURES) crF[i * 4 + 3] = -1f
+            val pol = RaceTrack.course.polar
+            polarOn = if (pol != null) 1f else 0f
+            if (pol != null) {
+                for ((i, h) in pol.harm.withIndex()) { if (i >= 4) break; crAmp[i] = h.amp.toFloat(); crK[i] = h.k.toFloat(); crPh[i] = h.phase.toFloat() }
+                crR0 = pol.r0.toFloat()
+                for ((i, f) in RaceTrack.course.polarRelief.withIndex()) {
+                    if (i >= PolarGround.MAX_FEATURES) break
+                    crF[i * 4] = f.center.toFloat(); crF[i * 4 + 1] = f.half.toFloat(); crF[i * 4 + 2] = f.height.toFloat(); crF[i * 4 + 3] = if (f.gorge) 1f else 0f
+                }
+            }
+        }
         if (!s.mode.pod) { if (featX < 1e8) { rampU.fill(0f); lakeU.fill(0f); featX = 1e9 }; return }
         if (hypot(s.x - featX, s.z - featZ) < 20.0) return
         featX = s.x; featZ = s.z
@@ -2081,7 +2083,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val rx = -tr.dzs[i]; val rz = tr.dxs[i]          // to the right of the way of travel
             val wave = .75 + .25 * smoothRange(sin(arc * .06 - t * 7.0), .2, 1.0)
             for (side in -1..1 step 2) {
-                val px = tr.xs[i] + rx * side * RACE_EDGE; val pz = tr.zs[i] + rz * side * RACE_EDGE
+                val px = tr.xs[i] + rx * side * tr.edge[i]; val pz = tr.zs[i] + rz * side * tr.edge[i]   // (1.8.0: it keeps to the way in a tunnel, a canyon, a tube)
                 val g = groundHeight(px, pz); val py = g + .45
                 // (1.7.1: the strip was too faint at .16; a stronger, a little taller glow, plus a small bright core line along it)
                 val c = if (side < 0) Palette.raceLeft else Palette.raceRight

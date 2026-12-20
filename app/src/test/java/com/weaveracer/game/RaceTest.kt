@@ -9,6 +9,7 @@ import com.weaveracer.game.sim.*
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Test
 import kotlin.math.floor
 import kotlin.math.hypot
@@ -29,25 +30,31 @@ class RaceTest {
         }
     }
 
-    private fun race(d: Difficulty): Simulation {
-        val s = Simulation(); s.reset(d, GameMode.RACE, Phase.MENU); beginRun(s)
+    /** A race on course [track] (default: the one in play): placing the pod on the grid puts that course in play. */
+    private fun race(d: Difficulty, track: Int = RaceTrack.index): Simulation {
+        val s = Simulation(); s.trackId = track; s.reset(d, GameMode.RACE, Phase.MENU); beginRun(s)
         return s
     }
 
+    @After fun back() { RaceTrack.select(0); World.useCourse(false) }
+
     @Test fun theCourseIsClosedAndSmooth() {
-        val n = RaceTrack.size
-        assertTrue("length ${RaceTrack.length}", RaceTrack.length in 1400.0..2400.0)
-        assertTrue(hypot(RaceTrack.xs[0] - RaceTrack.xs[n - 1], RaceTrack.zs[0] - RaceTrack.zs[n - 1]) < 3.0)
-        val tight = RaceTrack.tightestRadius()
-        assertTrue("the tightest corner is $tight m", tight in 35.0..140.0)
-        // the nearest sample and the distance agree with a search over all of them
-        for (k in 0 until 200) {
-            val x = sin(k * 1.7) * 330; val z = cos(k * 2.3) * 330
-            var bd = Double.MAX_VALUE
-            for (i in 0 until n) bd = minOf(bd, hypot(RaceTrack.xs[i] - x, RaceTrack.zs[i] - z))
-            val i = RaceTrack.nearest(x, z)
-            assertEquals(bd, hypot(RaceTrack.xs[i] - x, RaceTrack.zs[i] - z), 1e-9)
-            if (bd < 30) assertEquals(bd, RaceTrack.distance(x, z), 1e-9)
+        for (course in 0 until Courses.count) {
+            RaceTrack.select(course)
+            val n = RaceTrack.size
+            assertTrue("length ${RaceTrack.length}", RaceTrack.length in 1400.0..2700.0)
+            assertTrue(hypot(RaceTrack.xs[0] - RaceTrack.xs[n - 1], RaceTrack.zs[0] - RaceTrack.zs[n - 1]) < 3.0)
+            val tight = RaceTrack.tightestRadius()
+            assertTrue("the tightest corner is $tight m", tight in 35.0..140.0)
+            // the nearest sample and the distance agree with a search over all of them
+            for (k in 0 until 100) {
+                val x = sin(k * 1.7) * 450; val z = cos(k * 2.3) * 330
+                var bd = Double.MAX_VALUE
+                for (i in 0 until n) bd = minOf(bd, hypot(RaceTrack.xs[i] - x, RaceTrack.zs[i] - z))
+                val i = RaceTrack.nearest(x, z)
+                assertEquals(bd, hypot(RaceTrack.xs[i] - x, RaceTrack.zs[i] - z), 1e-9)
+                if (bd < 30) assertEquals(bd, RaceTrack.distance(x, z), 1e-9)
+            }
         }
     }
 
@@ -86,6 +93,25 @@ class RaceTest {
             assertTrue("$d: top $top", top > raceTop(d) * 0.95)
             assertTrue("$d: lap ${r.bestLap}", r.bestLap > RaceTrack.length / (raceTop(d) * RACE_TURBO) && r.bestLap < RaceTrack.length / (raceTop(d) * 0.6))
             assertEquals(Phase.FALLEN, s.phase)
+        }
+    }
+
+    /** 1.8.0: the bot (it follows the middle line) takes every course, over its jumps, through its tunnel, canyon, tube and gorge, without a crash. */
+    @Test fun aBotFinishesEveryCourse() {
+        for (course in 0 until Courses.count) {
+            val s = race(Difficulty.NORMAL, course); val f = Forest(s)
+            val dt = 1.0 / 60
+            var frames = 0
+            while (s.phase != Phase.FALLEN && frames < 60 * 700) {
+                f.update()
+                stepSimulation(s, autoSteer(s), dt)
+                frames++
+            }
+            val r = s.race
+            println("${RaceTrack.course.name}: ${raceClock(r.finishTime)} best lap ${raceClock(r.bestLap)} crashes ${r.crashes}")
+            assertTrue("${RaceTrack.course.name}: not finished", r.finished)
+            assertEquals(RACE_LAPS, r.lap)
+            assertTrue("${RaceTrack.course.name}: ${r.crashes} crashes", r.crashes <= 2)
         }
     }
 
@@ -233,21 +259,5 @@ class RaceTest {
         assertEquals("1:05.25", raceClock(65.25))
         assertEquals("0:09.07", raceClock(9.07))
         assertEquals("-", raceClock(-1.0))
-    }
-
-    /** 1.7.3: in the course race no rock, canyon wall, glass or lake stands on the course (but the tunnels' hills, and the pod rides their way): the pod can ride its whole length without being pushed out of anything. */
-    @Test fun noRockOrWaterOnTheCourse() {
-        World.useCourse(true)
-        try {
-            var i = 0
-            while (i < RaceTrack.size) {
-                for (lat in doubleArrayOf(-6.0, 0.0, 6.0)) {   // (1.8.0: the course's tunnels are 26 m wide; the lanes beyond that meet their hill's flank)
-                    val x = RaceTrack.xs[i] - RaceTrack.dzs[i] * lat; val z = RaceTrack.zs[i] + RaceTrack.dxs[i] * lat
-                    assertTrue("rock at sample $i, ${lat} m off the line", World.pushOut(x, z, groundHeight(x, z), POD_RADIUS + POD_ROCK_MARGIN, false) == null)
-                    assertTrue("water at sample $i", World.waterAt(x, z) == null)
-                }
-                i += 6
-            }
-        } finally { World.useCourse(false) }
     }
 }

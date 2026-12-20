@@ -5,7 +5,8 @@
  */
 package com.weaveracer.game.gl
 
-import com.weaveracer.game.sim.CourseRelief
+import com.weaveracer.game.sim.PolarGround
+import com.weaveracer.game.sim.ReliefPiece
 import com.weaveracer.game.sim.LAKE_DEPTH
 import com.weaveracer.game.sim.RAMP_H
 import com.weaveracer.game.sim.RAMP_HALF
@@ -20,22 +21,25 @@ object Shaders {
     private val GROUND_FN = """
 uniform vec4 uRamp[16];   // foot x, z, rise direction x, z (0, 0: none)
 uniform vec4 uLake[4];    // middle x, z, radius (0: none), water level
-uniform float uCourseOn;  // 1 in the course race: its own hills and gorges (sim/CourseRelief.kt: keep them the same)
-uniform vec4 uCrAmp;      // the course's radius: r = R0 (1 + sum amp sin(k t + phase)), up to four waves (1.8.0: each course has its own)
+uniform float uCourseOn;  // 1 in the course race: its own hills and gorges (sim/Courses.kt, ReliefPiece: keep them the same)
+uniform vec4 uRelA[${ReliefPiece.MAX}];   // a piece: middle x, z, direction dx, dz
+uniform vec4 uRelB[${ReliefPiece.MAX}];   // half length (0: none), height, 1 for a gorge, 0 for a hill
+uniform float uPolarOn;   // 1 on a curved course: its hills and gorges follow the curve (sim/Courses.kt, PolarGround: keep them the same)
+uniform vec4 uCrAmp;      // the curve's radius: r = R0 (1 + sum amp sin(k t + phase)), up to four waves
 uniform vec4 uCrK;
 uniform vec4 uCrPh;
 uniform float uCrR0;
-uniform vec4 uCrF[${CourseRelief.MAX_FEATURES}];   // the features: angle of the middle, half length (m), height (m), kind (0 hill, 1 gorge, < 0 none)
-float courseRise(float x, float z) {
+uniform vec4 uCrF[${PolarGround.MAX_FEATURES}];   // the features: angle of the middle, half length (m), height (m), kind (0 hill, 1 gorge, < 0 none)
+float polarRise(float x, float z) {
   float t = atan(z, x);
   vec4 arg = uCrK * t + uCrPh;
   float r = uCrR0 * (1.0 + dot(uCrAmp, sin(arg)));
   float rp = uCrR0 * dot(uCrAmp * uCrK, cos(arg));
   float q = sqrt(r * r + rp * rp);
   float al = abs((length(vec2(x, z)) - r) * r / q);
-  if (al > ${CourseRelief.REACH}) return 0.0;
+  if (al > ${ReliefPiece.RELIEF_REACH}) return 0.0;
   float g = 0.0;
-  for (int k = 0; k < ${CourseRelief.MAX_FEATURES}; k++) {
+  for (int k = 0; k < ${PolarGround.MAX_FEATURES}; k++) {
     vec4 f = uCrF[k];
     if (f.w < 0.0) continue;
     float dt = t - f.x;
@@ -43,8 +47,23 @@ float courseRise(float x, float z) {
     float a = abs(dt) * q;
     float len = f.y;
     if (a >= len) continue;
-    if (f.w < 0.5) g += f.z * (1.0 - smoothstep(${CourseRelief.HILL_CREST} * len, len, a)) * (1.0 - smoothstep(${CourseRelief.HILL_FLAT}, ${CourseRelief.HILL_WIDE}, al));
-    else g += f.z * (1.0 - smoothstep(${CourseRelief.GORGE_CREST} * len, len, a)) * smoothstep(${CourseRelief.BANK_FROM}, ${CourseRelief.BANK_TO}, al) * (1.0 - smoothstep(${CourseRelief.BANK_DOWN}, ${CourseRelief.BANK_END}, al));
+    if (f.w < 0.5) g += f.z * (1.0 - smoothstep(${ReliefPiece.HILL_CREST} * len, len, a)) * (1.0 - smoothstep(${ReliefPiece.HILL_FLAT}, ${ReliefPiece.HILL_WIDE}, al));
+    else g += f.z * (1.0 - smoothstep(${ReliefPiece.GORGE_CREST} * len, len, a)) * smoothstep(${ReliefPiece.BANK_FROM}, ${ReliefPiece.BANK_TO}, al) * (1.0 - smoothstep(${ReliefPiece.BANK_DOWN}, ${ReliefPiece.BANK_END}, al));
+  }
+  return g;
+}
+float courseRise(float x, float z) {
+  float g = 0.0;
+  for (int k = 0; k < ${ReliefPiece.MAX}; k++) {
+    vec4 a = uRelA[k]; vec4 b = uRelB[k];
+    if (b.x <= 0.0) continue;
+    float qx = x - a.x; float qz = z - a.y;
+    float u = abs(qx * a.z + qz * a.w);
+    if (u >= b.x) continue;
+    float l = abs(qx * a.w - qz * a.z);
+    if (l >= ${ReliefPiece.RELIEF_REACH}) continue;
+    if (b.z < 0.5) g += b.y * (1.0 - smoothstep(${ReliefPiece.HILL_CREST} * b.x, b.x, u)) * (1.0 - smoothstep(${ReliefPiece.HILL_FLAT}, ${ReliefPiece.HILL_WIDE}, l));
+    else g += b.y * (1.0 - smoothstep(${ReliefPiece.GORGE_CREST} * b.x, b.x, u)) * smoothstep(${ReliefPiece.BANK_FROM}, ${ReliefPiece.BANK_TO}, l) * (1.0 - smoothstep(${ReliefPiece.BANK_DOWN}, ${ReliefPiece.BANK_END}, l));
   }
   return g;
 }
@@ -64,7 +83,7 @@ float gh(float x, float z) {
     float side = clamp((${RAMP_HALF} - l) / 1.2, 0.0, 1.0);
     g += ${RAMP_H} * pow(u / ${RAMP_LEN}, 1.25) * side * side * (3.0 - 2.0 * side);
   }
-  if (uCourseOn > 0.5) g += courseRise(x, z);
+  if (uCourseOn > 0.5) { g += courseRise(x, z); if (uPolarOn > 0.5) g += polarRise(x, z); }
   for (int i = 0; i < 4; i++) {
     vec4 k = uLake[i];
     if (k.z <= 0.0) continue;
