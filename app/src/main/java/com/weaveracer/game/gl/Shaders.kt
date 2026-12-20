@@ -5,17 +5,44 @@
  */
 package com.weaveracer.game.gl
 
+import com.weaveracer.game.sim.CourseRelief
 import com.weaveracer.game.sim.LAKE_DEPTH
 import com.weaveracer.game.sim.RAMP_H
 import com.weaveracer.game.sim.RAMP_HALF
 import com.weaveracer.game.sim.RAMP_LEN
 
 object Shaders {
+    /** A list of doubles as GLSL float literals ("1.0, 2.5"). */
+    private fun glslList(a: DoubleArray) = a.joinToString(", ") { it.toString() }
+
     // The ground's height: the runner's small bumps, the open world's hills, and the ramps and lake basins near the player (uniforms,
     // filled from World.rampsNear / lakesNear). The same formulas as sim/World.kt (hillHeight, rampRise, lakeBasin): keep them so.
     private val GROUND_FN = """
 uniform vec4 uRamp[16];   // foot x, z, rise direction x, z (0, 0: none)
 uniform vec4 uLake[4];    // middle x, z, radius (0: none), water level
+uniform float uCourseOn;  // 1 in the course race: its own hills and gorges (sim/CourseRelief.kt: keep them the same)
+const float CR_T[${CourseRelief.COUNT}] = float[${CourseRelief.COUNT}](${glslList(CourseRelief.CENTER)});
+const float CR_L[${CourseRelief.COUNT}] = float[${CourseRelief.COUNT}](${glslList(CourseRelief.HALF_LEN)});
+const float CR_H[${CourseRelief.COUNT}] = float[${CourseRelief.COUNT}](${glslList(CourseRelief.HEIGHT)});
+float courseRise(float x, float z) {
+  float t = atan(z, x);
+  float r = ${CourseRelief.R0} * (1.0 + 0.20 * sin(2.0 * t + 0.6) + 0.09 * sin(3.0 * t + 2.1) + 0.05 * sin(5.0 * t + 4.0));
+  float rp = ${CourseRelief.R0} * (0.40 * cos(2.0 * t + 0.6) + 0.27 * cos(3.0 * t + 2.1) + 0.25 * cos(5.0 * t + 4.0));
+  float q = sqrt(r * r + rp * rp);
+  float al = abs((length(vec2(x, z)) - r) * r / q);
+  if (al > ${CourseRelief.REACH}) return 0.0;
+  float g = 0.0;
+  for (int k = 0; k < ${CourseRelief.COUNT}; k++) {
+    float dt = t - CR_T[k];
+    dt -= 6.28318530718 * floor((dt + 3.14159265359) / 6.28318530718);
+    float a = abs(dt) * q;
+    float len = CR_L[k];
+    if (a >= len) continue;
+    if (k % 2 == 0) g += CR_H[k] * (1.0 - smoothstep(${CourseRelief.HILL_CREST} * len, len, a)) * (1.0 - smoothstep(${CourseRelief.HILL_FLAT}, ${CourseRelief.HILL_WIDE}, al));
+    else g += CR_H[k] * (1.0 - smoothstep(${CourseRelief.GORGE_CREST} * len, len, a)) * smoothstep(${CourseRelief.BANK_FROM}, ${CourseRelief.BANK_TO}, al) * (1.0 - smoothstep(${CourseRelief.BANK_DOWN}, ${CourseRelief.BANK_END}, al));
+  }
+  return g;
+}
 float gh(float x, float z) {
   float w1 = sin(x * 0.11 + sin(z * 0.07) * 2.4) * cos(z * 0.09 + sin(x * 0.05) * 2.1);
   float w2 = sin(z * 0.23 - sin(x * 0.16) * 1.8) * cos(x * 0.19 + sin(z * 0.12) * 1.4);
@@ -32,6 +59,7 @@ float gh(float x, float z) {
     float side = clamp((${RAMP_HALF} - l) / 1.2, 0.0, 1.0);
     g += ${RAMP_H} * pow(u / ${RAMP_LEN}, 1.25) * side * side * (3.0 - 2.0 * side);
   }
+  if (uCourseOn > 0.5) g += courseRise(x, z);
   for (int i = 0; i < 4; i++) {
     vec4 k = uLake[i];
     if (k.z <= 0.0) continue;

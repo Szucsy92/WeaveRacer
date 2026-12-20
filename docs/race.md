@@ -19,7 +19,7 @@ length, 12 m long and 5.2 m wide.
   (Before 1.3.1 the pod still had the old three-body shape: the cockpit and two engines 4.2 m ahead and 1.35 m aside, so trunks were hit
   well before the orb touched them, and the orb was shoved about by things nobody could see.) Since 1.7.0 a trunk does not stop it or throw it back (`podCrash`, `slideAlong`): the speed into the bark is taken out, all the speed along it is kept, and the nose swings along the bark (`WALL_GUIDE`), so the pod runs on round the trunk. From `TREE_GLITCH_MIN` 8 m/s into the trunk on, the touch is felt as in Woodland: the orb slides
   apart in glitch (`foCaughtT`) and the lens kicks after it (`foKick`); over `TREE_CRASH` 14 m/s it also counts as a crash (camera kick, buzz; no speed is lost).
-  The rock and the tube's glass keep its middle `POD_RADIUS + POD_ROCK_MARGIN` away. No hit ends the race.
+  The rock and the tube's glass keep its middle `POD_RADIUS + POD_ROCK_MARGIN` away. No hit ends the race. Since 1.7.3 the course race has no ridge, canyon wall or lake on or beside its course (`World.blocksCourse`, 1.7.4: clear of the relief too). Since 1.7.4 the course has its own ground relief instead (`CourseRelief`): six features round the loop, hill, gorge, hill, gorge, hill, gorge (the start stretch is flat). A hill is ground that rises over the course (up to 10 m, long flanks: the pod rides over it, and may leave the ground at a crest at speed, as at a ramp); in a gorge the floor is the course's plain ground and a bank rises on each side of it. The formula is the course's polar form (across = (rho - r(t)) r / sqrt(r^2 + r'^2)), the same on the CPU and in the ground shader.
 - Substeps at 240 Hz (it is fast and the trunks are thin).
 
 ## The race

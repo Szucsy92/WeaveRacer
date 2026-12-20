@@ -234,4 +234,20 @@ class RaceTest {
         assertEquals("0:09.07", raceClock(9.07))
         assertEquals("-", raceClock(-1.0))
     }
+
+    /** 1.7.3: in the course race no rock, canyon wall, glass or lake stands on the course: the pod can ride its whole length without being pushed out of anything. */
+    @Test fun noRockOrWaterOnTheCourse() {
+        World.useCourse(true)
+        try {
+            var i = 0
+            while (i < RaceTrack.size) {
+                for (lat in doubleArrayOf(-RACE_HALF_WIDTH + 4.0, 0.0, RACE_HALF_WIDTH - 4.0)) {
+                    val x = RaceTrack.xs[i] - RaceTrack.dzs[i] * lat; val z = RaceTrack.zs[i] + RaceTrack.dxs[i] * lat
+                    assertTrue("rock at sample $i, ${lat} m off the line", World.pushOut(x, z, groundHeight(x, z), POD_RADIUS + POD_ROCK_MARGIN, false) == null)
+                    assertTrue("water at sample $i", World.waterAt(x, z) == null)
+                }
+                i += 6
+            }
+        } finally { World.useCourse(false) }
+    }
 }

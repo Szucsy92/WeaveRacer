@@ -161,6 +161,17 @@ object World {
     /** The course race keeps the start stretch open (the grid); everywhere else the course is the open world, with its water, rock and ramps. */
     private fun onCourse(x: Double, z: Double, reach: Double) = courseMode && RaceTrack.nearStart(x, z, reach + 30)
 
+    /**
+     * 1.7.3: in the course race a ridge, a canyon or a lake (rock and glass the pod cannot climb: it stood at 1-2 km/h in front of a hill's
+     * flank) never stands where the course leads. The reach is the farthest the feature's footprint goes from its middle (ridge 77 m, canyon 73 m,
+     * a lake with its tube's hills 68 m) plus how far the course's own relief reaches ([CourseRelief.REACH]) and a margin. The ramps do not mind: they are ground, a pod rides them.
+     */
+    private fun blocksCourse(x: Double, z: Double, type: Feature): Boolean {
+        if (!courseMode) return false
+        val extent = when (type) { Feature.RIDGE -> 80.0; Feature.CANYON -> 76.0; Feature.LAKE -> 72.0; Feature.OPEN -> return false }
+        return RaceTrack.nearCourse(x, z, extent + CourseRelief.REACH + 4.0)   // (1.7.4: clear of the course's own hills and gorges too)
+    }
+
     private fun make(gx: Int, gz: Int): WorldCell {
         val h = { salt: Int -> hash(gx, gz, salt) }
         val x0 = gx * WORLD_CELL; val z0 = gz * WORLD_CELL
@@ -178,7 +189,7 @@ object World {
         // shapes the ground, the rock and the trees at a point (one look-up)
         val margin = when (type) { Feature.CANYON -> 84.0; Feature.RIDGE -> 90.0; Feature.LAKE -> 84.0; else -> 54.0 }
         val cx = x0 + margin + h(911) * (WORLD_CELL - 2 * margin); val cz = z0 + margin + h(912) * (WORLD_CELL - 2 * margin)
-        if (type != Feature.OPEN && onCourse(cx, cz, 95.0)) type = Feature.OPEN
+        if (type != Feature.OPEN && (onCourse(cx, cz, 95.0) || blocksCourse(cx, cz, type))) type = Feature.OPEN
         var lake: Lake? = null; var ridge: Ridge? = null; var canyon: Canyon? = null
         when (type) {
             Feature.LAKE -> {
@@ -249,6 +260,7 @@ object World {
         var g = bumps + hillHeight(x, z)
         val c = cellAt(x, z)
         for (r in c.ramps) g += rampRise(r, x, z)
+        if (courseMode) g += CourseRelief.rise(x, z)   // (1.7.4: the course's own hills and gorges; also in GLSL, Shaders.GROUND_FN)
         c.lake?.let { g = lakeBasin(it, x, z, g) }
         return g
     }

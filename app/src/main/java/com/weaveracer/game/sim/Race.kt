@@ -11,6 +11,7 @@ package com.weaveracer.game.sim
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
@@ -22,7 +23,7 @@ import kotlin.math.sqrt
 
 const val RACE_LAPS = 3
 const val RACE_COUNTDOWN = 3.0      // (s) 3, 2, 1, go: the pod hums and waits
-const val RACE_HALF_WIDTH = 22.5    // (m) half the course's width (three times the first 7.5): the forest, the ramps and the rock stand on it too, only the start stretch is kept open
+const val RACE_HALF_WIDTH = 22.5    // (m) half the course's width (three times the first 7.5): the forest and the ramps stand on it too; the rock and the water do not (1.7.3: off the whole course), and the start stretch is kept open
 const val RACE_EDGE = RACE_HALF_WIDTH - 0.9   // (m) where the edge glow runs, off the middle line
 const val RACE_GLOW_ALPHA = 0.55    // (0..1) brightness of the edge glow's sprites (1.7.1: was .16, far too faint)
 const val RACE_GLOW_GAP = 2.4       // (m) between two sprites of the edge glow along the course (close enough to run into one strip)
@@ -129,6 +130,21 @@ object RaceTrack {
         if (hypot(x - xs[0], z - zs[0]) > reach + 150.0) return false
         val r2 = reach * reach
         for (i in startSamples) { val dx = xs[i] - x; val dz = zs[i] - z; if (dx * dx + dz * dz < r2) return true }
+        return false
+    }
+
+    /**
+     * Whether (x, z) is within [reach] m of the course's middle line ANYWHERE along it (1.7.3; [nearStart] is only the start stretch): the
+     * world keeps its rock and water (ridges, canyons, lakes) off the whole course, so nothing it leads into stops the pod.
+     */
+    fun nearCourse(x: Double, z: Double, reach: Double): Boolean {
+        val gx = floor(x / GRID).toInt(); val gz = floor(z / GRID).toInt()
+        val n = ceil(reach / GRID).toInt()
+        val r2 = reach * reach
+        for (i in -n..n) for (j in -n..n) {
+            val list = grid[key(gx + i, gz + j)] ?: continue
+            for (k in list) { val dx = xs[k] - x; val dz = zs[k] - z; if (dx * dx + dz * dz < r2) return true }
+        }
         return false
     }
 
@@ -424,7 +440,7 @@ fun rideSpot(slot: Int): Triple<Double, Double, Double> = Triple(if (slot % 2 ==
  */
 fun placeOnGrid(s: Simulation) {
     val ride = s.mode == GameMode.RIDE
-    World.useCourse(!ride)   // (the course race keeps the world's rock and water off its course)
+    World.useCourse(!ride)   // (the course race keeps the world's rock and water off its whole course, 1.7.3)
     val spot = { slot: Int -> if (ride) rideSpot(slot) else gridSpot(slot) }
     val (x, z, h) = spot(s.raceSlot)
     s.x = x; s.z = z; s.heading = h
