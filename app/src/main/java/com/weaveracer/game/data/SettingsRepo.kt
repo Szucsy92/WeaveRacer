@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.weaveracer.game.sim.CameraView
 import com.weaveracer.game.sim.ChristmasMode
 import com.weaveracer.game.sim.Difficulty
 import com.weaveracer.game.gl.FX_MAX
@@ -86,6 +87,8 @@ data class Settings(
     val raceLastMs: Int = 0,
     /** The colour of my orb: 0 until 5 (ui.OrbChoice; 0 = the Follow orb's red). Sent to the others in a race with friends. */
     val orbColour: Int = 0,
+    /** The race camera (1.9.2): Woodland's own eye (the default), the orb just ahead of the eye, or the chase camera. */
+    val cameraView: CameraView = CameraView.WOODLAND,
 )
 
 private val Context.store by preferencesDataStore("forest")
@@ -112,6 +115,7 @@ class SettingsRepo(private val context: Context) {
         val raceBestLap = intPreferencesKey("race_best_lap_ms")
         val raceLast = intPreferencesKey("race_last_ms")
         val orbColour = intPreferencesKey("orb_colour")
+        val cameraView = stringPreferencesKey("camera_view")
     }
 
     private fun fxKey(name: String) = floatPreferencesKey("fx_$name")
@@ -154,9 +158,11 @@ class SettingsRepo(private val context: Context) {
             totalCatches = p[K.totalCatches] ?: 0,
             raceBestMs = p[K.raceBest] ?: 0, raceBestLapMs = p[K.raceBestLap] ?: 0, raceLastMs = p[K.raceLast] ?: 0,
             orbColour = (p[K.orbColour] ?: 0).coerceIn(0, 4),
+            cameraView = p.enumOf(K.cameraView, CameraView.WOODLAND),
         )
     }
 
+    suspend fun setCameraView(v: CameraView) = context.store.edit { it[K.cameraView] = v.name }
     suspend fun setOrbColour(v: Int) = context.store.edit { it[K.orbColour] = v.coerceIn(0, 4) }
     suspend fun setSound(v: Boolean) = context.store.edit { it[K.sound] = v }
     suspend fun setMusic(v: Boolean) = context.store.edit { it[K.music] = v }

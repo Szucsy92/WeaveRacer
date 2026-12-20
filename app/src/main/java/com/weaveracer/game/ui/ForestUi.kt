@@ -126,6 +126,7 @@ class Actions(
     val setMusic: (Boolean) -> Unit,
     val setHaptics: (Boolean) -> Unit,
     val setOrbColour: (Int) -> Unit,
+    val setCameraView: (CameraView) -> Unit,
     val setTreeSway: (Boolean) -> Unit,
     val setTouch: (Boolean) -> Unit,
     val setAnyOrientation: (Boolean) -> Unit,
@@ -1135,6 +1136,7 @@ private fun SettingsContent(ui: UiState, a: Actions, onClose: () -> Unit, onFxDr
                 TimeOfDayRow(s, a)                  // Forest: the time-of-day slider and Auto
                 GraphicsBlock(s, a, onFxDrag)
                 SettingRow("Orb colour", "Others see it in a race with friends") { OrbPicker(s.orbColour, a.setOrbColour) }
+                SettingRow("Camera", "Race: where the eye is") { Seg(listOf(CameraView.WOODLAND to "Woodland", CameraView.NEAR to "Close", CameraView.CHASE to "Far"), s.cameraView, a.setCameraView) }
                 SettingRow("Controls") { Seg(listOf(false to "Tilt", true to "Touch"), s.touch, a.setTouch) }
                 // Two switches (4.0.8): the sound effects and the forest music apart, so the game's sounds can stay while other music plays.
                 SettingRow("Audio") {

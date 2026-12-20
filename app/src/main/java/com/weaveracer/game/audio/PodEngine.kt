@@ -1,7 +1,7 @@
 /*
  * Weave Racer - audio/PodEngine.kt
  * The pod's sound (0.1.0): two engines, a little out of tune with each other (one each side), whose pitch climbs with the speed, and the
- * rush of the air, brighter and louder the faster it goes. Synthesised sample by sample from a small wave table (no sin() per sample);
+ * (1.9.2: the rush of the air is gone: no wind.) Synthesised sample by sample from a small wave table (no sin() per sample);
  * pitch and level glide, so a crash or a boost bends the sound without a click. Pure Kotlin, tested on the JVM (PodEngineTest).
  */
 package com.weaveracer.game.audio
@@ -45,8 +45,7 @@ class PodEngine(private val rate: Int) {
         val k = speed.coerceIn(0.0, 1.45)
         targetHz = IDLE_HZ + (TOP_HZ - IDLE_HZ) * k
         targetLevel = if (on) 0.28 + 0.45 * k.coerceAtMost(1.0) else 0.0   // (1.7.2: quieter at a standstill and rising less)
-        targetAir = if (on) k * k else 0.0
-        airCut = (0.02 + 0.10 * k).toFloat().coerceAtMost(0.16f)
+        targetAir = 0.0   // 1.9.2: no wind
     }
 
     val silent get() = level < 1e-4 && air < 1e-4 && targetLevel == 0.0

@@ -70,6 +70,15 @@ const val POD_HURT_TIME = 1.2       // (s) the pod that was rammed hurts for thi
 const val POD_HURT_TOP = 0.90       // ...this share
 const val POD_GRAVITY = 20.0        // (m/s2) a little more than the world's: a pod's flight off a ramp is short and lively
 
+/**
+ * The race camera (a setting, 1.9.2). [back] m behind the orb, [up] m over its ground, and the eye looks at [look] m over the ground ahead.
+ * WOODLAND: the runner's own eye, in the orb (it is not drawn then). NEAR: the orb just ahead of the eye. CHASE: 1.2.0's camera.
+ * The fog is pushed out by the camera's real distance plus a little more in every view (GameRenderer.racePush), so it is further than Woodland's in all.
+ */
+enum class CameraView(val back: Double, val up: Double, val look: Double) {
+    WOODLAND(0.0, 1.6, 1.6), NEAR(2.6, 2.1, 1.2), CHASE(6.5, 3.3, 1.0)
+}
+
 /** The pod's top speed by difficulty (m/s): ~122, ~137 and ~151 km/h, at a metre over the forest floor between the trunks. */
 fun raceTop(d: Difficulty) = when (d) { Difficulty.EASY -> 37.4; Difficulty.NORMAL -> 41.8; Difficulty.HARD -> 46.2 }   // 1.9.1: 10 % over the old 34 / 38 / 42
 

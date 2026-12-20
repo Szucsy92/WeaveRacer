@@ -1599,7 +1599,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 u1(p, "uFade", fadeMul); u1(p, "uInk", 0f)
             }
         }
-        if (rivals) {
+        if (rivals && !e.ownOrbHidden) {
             // my own orb: the camera is behind it (the same look, my colour from the settings, or from the start list in a race with friends)
             u3(p, "uColor", keepHue(Palette.orbChoices[e.myOrbColour.mod(Palette.orbChoices.size)])); u3(p, "uVeil", keepHue(Palette.followVeil))
             u1(p, "uInk", 1f); u1(p, "uFade", fadeMul)
@@ -2120,7 +2120,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         }
         // the pods are orbs, like the Follow orb of Woodland Weave Run: the glass sphere is drawn by drawFlowOrbsPass, its halo by buildOrbHalos;
         // here only the comet tail of light each leaves behind (orange while boosting). My own orb first (the camera is behind it), then the rivals'.
-        orbTail(s, s.x, s.z, s.heading, r, ownOrbY(e), Palette.orbChoices[e.myOrbColour.mod(Palette.orbChoices.size)], 1.0, 0, t)
+        if (!e.ownOrbHidden) orbTail(s, s.x, s.z, s.heading, r, ownOrbY(e), Palette.orbChoices[e.myOrbColour.mod(Palette.orbChoices.size)], 1.0, 0, t)
         for (rv in s.rivals) {
             if (hypot(rv.x - s.x, rv.z - s.z) > RIVAL_SEE) continue
             orbTail(s, rv.x, rv.z, rv.heading, rv.race, rivalOrbY(rv), rivalColour(rv), if (rv.out) .3 else 1.0, rv.spec.slot, t)
@@ -2587,7 +2587,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             bOrbHalo.add(o.p.x, py, o.p.z, v.SIZE, v.SIZE, keepHue(orbColor(o.p.type)), v.ALPHA * (1.0 - dayLevel * v.DAY_DIM), v.HEIGHT)
         }
         val fs = e.sim
-        if (fs.mode.pod) {   // my own orb's halo: the same, a little stronger
+        if (fs.mode.pod && !e.ownOrbHidden) {   // my own orb's halo: the same, a little stronger
             val oy = ownOrbY(e)
             val big = if (fs.race.turbo > 0) 1.35 else 1.0
             val sz = v.SIZE * (RIVAL_ORB_SIZE / Visuals.OrbSphere.SIZE) * .75 * big

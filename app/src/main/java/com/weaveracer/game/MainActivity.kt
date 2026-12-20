@@ -104,6 +104,7 @@ class MainActivity : ComponentActivity() {
             setMusic = { v -> lifecycleScope.launch { repo.setMusic(v) } },
             setHaptics = { v -> lifecycleScope.launch { repo.setHaptics(v) } },
             setOrbColour = { v -> lifecycleScope.launch { repo.setOrbColour(v) } },
+            setCameraView = { v -> lifecycleScope.launch { repo.setCameraView(v) } },
             setTreeSway = { v -> lifecycleScope.launch { repo.setTreeSway(v) } },
             setRunLog = { v -> lifecycleScope.launch { repo.setRunLog(v) } },
             setTouch = { v -> lifecycleScope.launch { repo.setTouch(v) } },
