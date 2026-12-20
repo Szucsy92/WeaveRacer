@@ -197,7 +197,7 @@ class RaceTest {
         s.race.vx = fx * 30; s.race.vz = fz * 30
         repeat(60) { stepSimulation(s, 0.0, 1.0 / 60) }
         assertEquals("a graze is no crash", 0, s.race.crashes)
-        assertTrue("speed ${s.race.speed}", s.race.speed > 26.0)
+        assertTrue("speed ${s.race.speed}", s.race.speed > 29.0)   // 1.9.1: a trunk takes no speed
     }
 
     @Test fun thePodGoesWhereItPointsLikeTheRunner() {
@@ -238,7 +238,7 @@ class RaceTest {
             backMost = max(backMost, -((s.x - x0) * fx + (s.z - z0) * fz))   // how far back of where it started it ever was
         }
         assertTrue("thrown back $backMost m", backMost < 0.5)
-        assertTrue("speed ${s.race.speed}", s.race.speed > 6.0)
+        assertTrue("speed ${s.race.speed}", s.race.speed > 29.0)   // 1.9.1: a trunk takes no speed
         val (ax, az) = t.collisionRadii
         assertTrue("in the trunk", hypot(s.x - t.x, s.z - t.z) >= (ax + az) / 2 + POD_RADIUS - 1e-6)
         assertTrue("it went round: ${hypot(s.x - t.x, s.z - t.z)} m from the trunk", hypot(s.x - t.x, s.z - t.z) > 3.0)

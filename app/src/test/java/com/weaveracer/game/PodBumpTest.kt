@@ -98,13 +98,49 @@ class PodBumpTest {
         assertEquals("at the Woodland pace", cruise, s.race.speed, 0.5)
         // the accelerator on top
         s.throttle = true
-        repeat(60 * 6) { stepRace(s, 0.0, 1.0 / 60) }
+        repeat(60 * 3) { stepRace(s, 0.0, 1.0 / 60) }
         val fast = s.race.speed
         assertTrue("accelerating: $fast m/s", fast > cruise * 1.8)
-        // let go: the excess dies away, back to the Woodland pace
+        // let go (1.9.1): the speed reached is KEPT, nothing takes it back to the pace
         s.throttle = false
-        repeat(60 * 15) { stepRace(s, 0.0, 1.0 / 60) }
-        assertEquals("let go: back to the pace", raceCruise(s), s.race.speed, 1.0)
+        repeat(60 * 6) { stepRace(s, 0.0, 1.0 / 60) }
+        assertEquals("let go: the speed is kept", fast, s.race.speed, 0.5)
+    }
+
+    @Test fun theTopSpeedIsTwiceTheOldOne() {
+        assertEquals(68.0, raceTop(Difficulty.EASY), 1e-9)
+        assertEquals(76.0, raceTop(Difficulty.NORMAL), 1e-9)
+        assertEquals(84.0, raceTop(Difficulty.HARD), 1e-9)
+    }
+
+    @Test fun theBrakeLowersTheSpeedOnlyAsFarAsItWasHeldAndTheSpeedThenStays() {
+        val s = Simulation()
+        s.reset(Difficulty.NORMAL, GameMode.RACE, Phase.MENU); beginRun(s)
+        s.race.countdown = 0.0; s.throttle = true
+        repeat(60 * 5) { stepRace(s, 0.0, 1.0 / 60) }
+        val fast = s.race.speed
+        s.throttle = false; s.brake = true
+        repeat(30) { stepRace(s, 0.0, 1.0 / 60) }          // half a second of brake
+        s.brake = false
+        val level = s.race.speed
+        assertTrue("the brake took speed off: $fast -> $level", level < fast - 3.0 && level > raceCruise(s) + 3.0)
+        repeat(60 * 4) { stepRace(s, 0.0, 1.0 / 60) }
+        assertEquals("released: the level the brake left is kept", level, s.race.speed, 0.5)
+    }
+
+    @Test fun aTrunkNeverSlowsThePod() {
+        val s = Simulation()
+        s.reset(Difficulty.NORMAL, GameMode.RACE, Phase.MENU); beginRun(s)
+        s.race.countdown = 0.0; s.throttle = false
+        val fx = -sin(s.heading); val fz = -cos(s.heading)
+        val v = 30.0
+        s.race.vx = fx * v; s.race.vz = fz * v
+        // a trunk dead ahead, and one a little to the side of the way beyond it
+        s.trees = listOf(Tree(s.x + fx * 15.0, s.z + fz * 15.0, 1.0, "t0"), Tree(s.x + fx * 45.0 + fz * 0.6, s.z + fz * 45.0 - fx * 0.6, 1.0, "t1"))
+        var lowest = 99.0
+        repeat(60 * 3) { stepRace(s, 0.0, 1.0 / 60); lowest = min(lowest, s.race.speed) }
+        assertTrue("the pod touched a trunk: ${s.race.crashes} crashes", s.race.crashes >= 1)
+        assertTrue("a trunk took speed: lowest $lowest m/s of $v", lowest > v * 0.97)
     }
 
     @Test fun theBrakeIsGentleAndTheOrbRunsBackToThePace() {

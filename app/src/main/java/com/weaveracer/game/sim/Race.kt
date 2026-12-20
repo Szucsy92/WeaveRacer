@@ -27,8 +27,8 @@ const val RACE_HALF_WIDTH = 22.5    // (m) half the course's width (three times 
 const val RACE_EDGE = RACE_HALF_WIDTH - 0.9   // (m) where the edge glow runs, off the middle line
 const val RACE_GLOW_ALPHA = 0.55    // (0..1) brightness of the edge glow's sprites (1.7.1: was .16, far too faint)
 const val RACE_GLOW_GAP = 2.4       // (m) between two sprites of the edge glow along the course (close enough to run into one strip)
-const val RACE_ACCEL = 11.0         // (m/s2) thrust at a standstill, once the pedal has been down a while; it falls off towards the top speed
-const val RACE_ACCEL_BASE = 4.0     // (m/s2) the thrust at the first touch of the pedal: gentle, like Woodland's pace...
+const val RACE_ACCEL = 22.0         // (m/s2) thrust at a standstill, once the pedal has been down a while; it falls off towards the top speed (1.9.1: doubled with the top speed)
+const val RACE_ACCEL_BASE = 8.0     // (m/s2) the thrust at the first touch of the pedal (1.9.1: doubled with the top speed)...
 const val RACE_THRUST_RAMP = 2.5    // (s) ...growing to RACE_ACCEL while the pedal is held down (the acceleration is dynamic)
 const val RACE_BRAKE = 26.0         // (m/s2) the brake (the left side of the screen)
 // The computer pods' living line (1.4.0), after the Follow orb of Woodland (its constants, FOLLOW_*, are reused; these only scale them to a pod at 40 m/s on a wide course)
@@ -37,8 +37,8 @@ const val AI_EPI_SCALE = 0.55       // the turn episodes (a turn off the line an
 const val AI_SLEW_OPEN = 2.0        // (1/s) in the open the steering changes at most this fast (the Follow orb's turn acceleration, FOLLOW_TURN_ACCEL, in steering units): arcs start and end gently
 const val AI_SLEW_BLOCKED = 6.0     // ... and this fast when a trunk or rock is close ahead (a dodge may not be late)
 const val AI_EDGE_FROM = 11.0       // (m) from the middle line on, the winding fades out (full at 18 m): it never winds into the verge
-const val RACE_CRUISE_ACCEL = 6.0   // (m/s2) with no pedal the pod runs on by itself, up to the Woodland pace (see [raceCruise]): this is how fast it gets there from a standstill or after a brake
-const val RACE_COAST = 0.35         // (1/s) over the Woodland pace and off the accelerator, the excess speed dies away at this rate (the accelerator is a plus, it is not kept)
+const val RACE_CRUISE_ACCEL = 6.0   // (m/s2) with no pedal the pod runs on by itself, up to the Woodland pace (see [raceCruise]) when it is below it: this is how fast it gets there from a standstill or after a brake. Above the pace it keeps whatever speed it has
+// (1.9.1: no coast: with no pedal the speed reached is KEPT. Only the brake takes it down, and only as far as the brake takes it; below the Woodland pace the pod runs on by itself again.)
 const val RACE_BRAKE_SOFT = 14.0    // (m/s2) the player's brake: gentle, the pod can be accelerated back at once...
 const val RACE_BRAKE_FLOOR = 0.5    // ...and it never brakes under this share of the Woodland pace (it does not stop)
 const val RACE_TURN = FREEROAM_TURN // (rad/s) how fast the pod turns at full steering: the runner's own (1.6.0; it was 1.35 with a drift on top)
@@ -46,6 +46,8 @@ const val RACE_AIR_TURN = 0.8       // the share of it in the air (it was 0.45)
 const val RACE_GRIP = 2.6           // (1/s) in the AIR only: how quickly its way swings round to where it points (on the ground the pod goes where it points, at once)
 const val POD_RADIUS = 0.9          // (m) the pod is one sphere for trunks and rock: the orb is drawn 0.85 m in radius (RIVAL_ORB_SIZE), plus its glass. Nothing sticks out of it (since 1.3.1 the old engines 4.2 m ahead are gone)
 const val POD_ROCK_MARGIN = 0.1     // (m) the rock and the glass keep the sphere's middle this much further than its radius
+const val TREE_GLIDE_TIME = 0.8     // (s) after a touch of a trunk the pod's way (its velocity) is allowed to differ from where it points, and swings back to it at TREE_GLIDE_GRIP, with the speed kept (1.9.1: the Woodland bounce: nothing is lost)
+const val TREE_GLIDE_GRIP = 8.0     // (1/s) how fast the way swings round to where the nose points during that glide (exp(-k t))
 const val WALL_GUIDE = 6.0          // (1/s) a wall (a trunk, a hill's flank, a canyon wall, the glass) guides the pod (1.7.0): while it touches one the nose swings along it at this rate, and nothing is thrown back
 const val TREE_FX_MIN = 2.5         // (m/s) from this closing speed on, a touch between pods glitches both orbs and kicks the lens (as a catch does in Woodland)
 const val TREE_GLITCH_MIN = 8.0     // (m/s) from this speed into a trunk on, the touch glitches the orb and kicks the lens (it was 2.5 for the trunks, then 4: every brush fired it)
@@ -69,7 +71,7 @@ const val POD_HURT_TOP = 0.90       // ...this share
 const val POD_GRAVITY = 20.0        // (m/s2) a little more than the world's: a pod's flight off a ramp is short and lively
 
 /** The pod's top speed by difficulty (m/s): ~122, ~137 and ~151 km/h, at a metre over the forest floor between the trunks. */
-fun raceTop(d: Difficulty) = when (d) { Difficulty.EASY -> 34.0; Difficulty.NORMAL -> 38.0; Difficulty.HARD -> 42.0 }
+fun raceTop(d: Difficulty) = when (d) { Difficulty.EASY -> 68.0; Difficulty.NORMAL -> 76.0; Difficulty.HARD -> 84.0 }   // 1.9.1: twice the old 34 / 38 / 42
 
 /**
  * The course in play (1.8.0: one of [Courses], chosen at random for each game, see [select]): its middle line sampled evenly (1600 samples,
@@ -250,6 +252,7 @@ class RaceState {
     var lastPad = -1
     var crashes = 0; var crashCool = 0.0
     var lastCrash = -99.0                  // time of the last crash (for the camera, the sound, the haptics)
+    var glide = 0.0                         // (s) left of the glide after a touch of a trunk: the way may differ from the nose, the speed is kept (see podPhysics)
     var steerNow = 0.0                     // the steering of the last substep (-1..1, + = right): a wall hit dead-on is slid along on that side
     var slip = 0.0                         // the sideways speed right now (m/s): the drift's strength, for the sound and the camera
     var onPad = false
@@ -267,7 +270,7 @@ class RaceState {
     fun reset() {
         vx = 0.0; vz = 0.0; countdown = RACE_COUNTDOWN; time = 0.0; lap = 0; lapStart = 0.0; lastLap = -1.0; bestLap = -1.0
         finished = false; finishTime = -1.0; coast = 0.0; index = 0; halfway = false; crossed = false; turbo = 0.0; lastPad = -1
-        crashes = 0; crashCool = 0.0; lastCrash = -99.0; slip = 0.0; onPad = false; hurt = 0.0; driveT = 0.0
+        crashes = 0; crashCool = 0.0; lastCrash = -99.0; slip = 0.0; onPad = false; hurt = 0.0; driveT = 0.0; glide = 0.0
         y = 0.0; vy = 0.0; groundPrev = 0.0; air = 0.0; landAt = -99.0; landV = 0.0; inTube = false; splash = 0.0
     }
 
@@ -551,6 +554,7 @@ private fun tick(r: RaceState, dt: Double) {
     r.crashCool = max(0.0, r.crashCool - dt)
     r.splash = max(0.0, r.splash - dt)
     r.hurt = max(0.0, r.hurt - dt)
+    r.glide = max(0.0, r.glide - dt)
 }
 
 /** One substep of a pod: steering, thrust towards [top] (x the boost), grip and drift, the move. After the finish it slows. */
@@ -567,6 +571,12 @@ fun podPhysics(b: PodBody, steer: Double, sub: Double, top: Double, drive: Doubl
     var across = r.vx * fz - r.vz * fx
     // thrust: strong from standstill, nothing at the top speed (the boost raises both); coasting after the finish it slows
     val lim = top * turbo * (if (r.hurt > 0) POD_HURT_TOP else 1.0)
+    // After a touch of a trunk (the Woodland bounce, 1.9.1) the way the pod goes is the bark's, not its nose's: for a moment all of its speed is one number
+    // (the thrust, the brake and the cruise work on that), and at the end of the substep it is split again, the angle between the way and the nose
+    // shrinking at TREE_GLIDE_GRIP. So a trunk never takes speed: the pod is turned along the bark, not stopped by it.
+    val gliding = grounded && r.glide > 0.0 && !r.finished
+    val phi0 = if (gliding) atan2(across, along) else 0.0
+    if (gliding) { along = hypot(along, across); across = 0.0 }
     // [drive] 1 = the accelerator (the thrust is gentle at first and grows while it is held), 0 = neither: no thrust and no drag, the speed is kept,
     // -1..0 = the brake. A boost pad's thrust comes whatever the pedal does.
     val u = (r.driveT / RACE_THRUST_RAMP).coerceIn(0.0, 1.0)
@@ -581,16 +591,21 @@ fun podPhysics(b: PodBody, steer: Double, sub: Double, top: Double, drive: Doubl
     }
     else if (along > lim) along -= (along - lim) * 1.5 * sub
     else if (dr > 0.0) along += thrust * turbo * (1 - (along / lim).let { it * it }) * sub * dr * (if (grounded) 1.0 else 0.3)
-    // the cruise pace (the player's pod): it runs on by itself up to the Woodland pace, whatever the accelerator does; above it, with the accelerator
-    // let go, the excess dies away. So the accelerator is only a plus, and a brake costs nothing lasting.
+    // the cruise pace (the player's pod): below the Woodland pace it runs on by itself up to it, whatever the accelerator does (so after a brake it
+    // picks up again by itself). Above it nothing takes the speed away (1.9.1): with the accelerator let go the speed reached is kept; only the brake
+    // lowers it, and only for as long as it is held.
     if (cruise > 0.0 && !r.finished && dr >= 0.0) {
         if (along < cruise) along = min(cruise, along + RACE_CRUISE_ACCEL * sub * (if (grounded) 1.0 else 0.3))
-        else if (dr == 0.0 && along <= lim) along -= (along - cruise) * RACE_COAST * sub
     }
     // the way it goes (1.6.0, as the runner moves: his speed is along his heading, always): ON THE GROUND there is no sideways speed at all, so no drift
     // and no heavy turn: the way the pod goes is the way it points, at once. (A bounce off a trunk or another pod leaves its sideways part behind: it is
     // the speed along the new heading that is kept.) In the air there is no grip: it flies on the way it was going, the nose turning meanwhile.
-    if (grounded) across = 0.0
+    if (gliding) {
+        val phi = phi0 * exp(-TREE_GLIDE_GRIP * sub)
+        val sp = along
+        along = sp * cos(phi); across = sp * sin(phi)
+    }
+    else if (grounded) across = 0.0
     else across *= exp(-RACE_GRIP * sub * 0.1)
     r.slip = abs(across)
     r.vx = fx * along + fz * across
@@ -604,9 +619,10 @@ fun podPhysics(b: PodBody, steer: Double, sub: Double, top: Double, drive: Doubl
  * the steering into it) to the side it was already heading; a dead-on touch goes the way it is steered (to the right if not at all). So the pod runs
  * along the trunk, the hill or the canyon wall instead of standing against it. Returns the speed that was into the wall (m/s).
  */
-private fun slideAlong(b: PodBody, nx: Double, nz: Double, sub: Double): Double {
+private fun slideAlong(b: PodBody, nx: Double, nz: Double, sub: Double, keepSpeed: Boolean = false): Double {
     val r = b.race
     val into = r.vx * nx + r.vz * nz
+    val speed0 = hypot(r.vx, r.vz)
     var hit = 0.0
     if (into < 0) { r.vx -= into * nx; r.vz -= into * nz; hit = -into }
     val fx = -sin(b.heading); val fz = -cos(b.heading)
@@ -620,6 +636,13 @@ private fun slideAlong(b: PodBody, nx: Double, nz: Double, sub: Double): Double 
     while (dh > PI) dh -= 2 * PI
     while (dh < -PI) dh += 2 * PI
     b.heading += dh * min(1.0, WALL_GUIDE * sub)
+    // A trunk (keepSpeed, 1.9.1): the Woodland bounce loses nothing. The speed into the bark is not taken out of the pod's pace but turned along the bark:
+    // all of it goes on along the tangent, and the pod glides (see podPhysics) while its nose swings round after it.
+    if (keepSpeed && hit > 0.0) {
+        val s = if (r.vx * tx + r.vz * tz >= 0.0) 1.0 else -1.0
+        r.vx = tx * speed0 * s; r.vz = tz * speed0 * s
+        r.glide = TREE_GLIDE_TIME
+    }
     return hit
 }
 
@@ -846,7 +869,7 @@ private fun aiTrunks(rv: Rival, sub: Double) {
         if (d >= need) continue
         val nx = if (d > 1e-6) dx / d else 1.0; val nz = if (d > 1e-6) dz / d else 0.0
         rv.x += nx * (need - d); rv.z += nz * (need - d)
-        slideAlong(rv, nx, nz, sub)
+        slideAlong(rv, nx, nz, sub, keepSpeed = true)
     }
 }
 
@@ -876,7 +899,7 @@ private fun podCrash(s: Simulation, sub: Double) {
         val nx = if (d > 1e-6) dx / d else rx; val nz = if (d > 1e-6) dz / d else rz
         // out of the trunk, and on along its bark
         s.x += nx * (need - d); s.z += nz * (need - d)
-        val n = slideAlong(s, nx, nz, sub)
+        val n = slideAlong(s, nx, nz, sub, keepSpeed = true)
         if (n > TREE_GLITCH_MIN && r.crashCool <= 0) {
             r.crashCool = RACE_CRASH_COOL
             podTouchFx(s)   // the orb's glitch and the lens kick, together
