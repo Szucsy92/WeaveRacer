@@ -42,8 +42,11 @@ const val RACE_CRUISE_ACCEL = 6.0   // (m/s2) with no pedal the pod runs on by i
 const val RACE_BRAKE_SOFT = 14.0    // (m/s2) the player's brake: gentle, the pod can be accelerated back at once...
 const val RACE_BRAKE_FLOOR = 0.5    // ...and it never brakes under this share of the Woodland pace (it does not stop)
 const val RACE_TURN = FREEROAM_TURN // (rad/s) how fast the pod turns at full steering: the runner's own (1.6.0; it was 1.35 with a drift on top)
-const val RACE_AIR_TURN = 0.8       // the share of it in the air (it was 0.45)
-const val RACE_GRIP = 2.6           // (1/s) in the AIR only: how quickly its way swings round to where it points (on the ground the pod goes where it points, at once)
+const val RACE_AIR_TURN = 1.0       // the share of it in the air (1.9.6: all of it, a jump is steered like the ground; it was 0.8, and 0.45 before)
+const val RACE_GRIP = 2.6           // (1/s) (old: the air's grip, see RACE_AIR_GRIP)
+const val RACE_AIR_GRIP = 7.0       // (1/s) 1.9.6: in the AIR the way the pod goes swings round to where it points at this rate, with its speed kept (it was RACE_GRIP * 0.1: a jump flew straight on whatever the steering did)
+const val RACE_AIR_THRUST = 0.7     // 1.9.6: the share of the thrust the engines still give in the air (it was 0.3)
+const val RACE_AIR_BRAKE = 0.6      // ... and of the brake (it was 0.2)
 const val POD_RADIUS = 0.9          // (m) the pod is one sphere for trunks and rock: the orb is drawn 0.85 m in radius (RIVAL_ORB_SIZE), plus its glass. Nothing sticks out of it (since 1.3.1 the old engines 4.2 m ahead are gone)
 const val POD_ROCK_MARGIN = 0.1     // (m) the rock and the glass keep the sphere's middle this much further than its radius
 const val TREE_GLIDE_TIME = 0.8     // (s) after a touch of a trunk the pod's way (its velocity) is allowed to differ from where it points, and swings back to it at TREE_GLIDE_GRIP, with the speed kept (1.9.1: the Woodland bounce: nothing is lost)
@@ -572,7 +575,7 @@ fun podPhysics(b: PodBody, steer: Double, sub: Double, top: Double, drive: Doubl
     r.steerNow = steer
     val turbo = if (r.turbo > 0) RACE_TURBO else 1.0
     val grounded = r.air <= 0.0
-    // in the air it turns less and the engines push less (it still hovers on its thrust, but there is nothing to push against)
+    // in the air it still turns (1.9.6: as on the ground) and the engines push a little less (there is nothing to push against)
     b.heading -= steer * RACE_TURN * sub * (if (grounded) 1.0 else RACE_AIR_TURN)
     val fx = -sin(b.heading); val fz = -cos(b.heading)     // where the pod points
     // the speed along and across where it points
@@ -596,15 +599,15 @@ fun podPhysics(b: PodBody, steer: Double, sub: Double, top: Double, drive: Doubl
         // the brake: with a cruise pace (the player's pod) it is gentle and keeps the pod rolling, otherwise (rivals) it is the full brake
         val floor = if (cruise > 0.0) cruise * RACE_BRAKE_FLOOR else 0.0
         val dec = if (cruise > 0.0) RACE_BRAKE_SOFT else RACE_BRAKE
-        if (along > floor) along = max(floor, along + dr * dec * sub * (if (grounded) 1.0 else 0.2))
+        if (along > floor) along = max(floor, along + dr * dec * sub * (if (grounded) 1.0 else RACE_AIR_BRAKE))
     }
     else if (along > lim) along -= (along - lim) * 1.5 * sub
-    else if (dr > 0.0) along += thrust * turbo * (1 - (along / lim).let { it * it }) * sub * dr * (if (grounded) 1.0 else 0.3)
+    else if (dr > 0.0) along += thrust * turbo * (1 - (along / lim).let { it * it }) * sub * dr * (if (grounded) 1.0 else RACE_AIR_THRUST)
     // the cruise pace (the player's pod): below the Woodland pace it runs on by itself up to it, whatever the accelerator does (so after a brake it
     // picks up again by itself). Above it nothing takes the speed away (1.9.1): with the accelerator let go the speed reached is kept; only the brake
     // lowers it, and only for as long as it is held.
     if (cruise > 0.0 && !r.finished && dr >= 0.0) {
-        if (along < cruise) along = min(cruise, along + RACE_CRUISE_ACCEL * sub * (if (grounded) 1.0 else 0.3))
+        if (along < cruise) along = min(cruise, along + RACE_CRUISE_ACCEL * sub * (if (grounded) 1.0 else RACE_AIR_THRUST))
     }
     // the way it goes (1.6.0, as the runner moves: his speed is along his heading, always): ON THE GROUND there is no sideways speed at all, so no drift
     // and no heavy turn: the way the pod goes is the way it points, at once. (A bounce off a trunk or another pod leaves its sideways part behind: it is
@@ -615,7 +618,12 @@ fun podPhysics(b: PodBody, steer: Double, sub: Double, top: Double, drive: Doubl
         along = sp * cos(phi); across = sp * sin(phi)
     }
     else if (grounded) across = 0.0
-    else across *= exp(-RACE_GRIP * sub * 0.1)
+    else {
+        // 1.9.6: in the air the pod is steered too. Its way swings round to the nose at RACE_AIR_GRIP with the speed kept (it used to fly straight on
+        // whatever the steering did, only the nose turned), so a jump can be aimed: turn in the air and it lands where it points.
+        val sp = hypot(along, across)
+        if (sp > 1e-6) { val phi = atan2(across, along) * exp(-RACE_AIR_GRIP * sub); along = sp * cos(phi); across = sp * sin(phi) }
+    }
     r.slip = abs(across)
     r.vx = fx * along + fz * across
     r.vz = fz * along - fx * across
@@ -673,7 +681,7 @@ fun podWorld(b: PodBody, sub: Double, now: Double): Double {
     }
     r.inTube = World.tubeState(b.x, b.z, r.y, r.inTube)
     if (World.inFall(b.x, b.z, r.y)) r.splash = 0.9
-    val ground = World.surface(b.x, b.z, r.inTube)
+    val ground = World.surface(b.x, b.z, r.inTube, r.y)   // (1.9.6: hills and canyon walls are ridden over: the pod's height says whether it is on a hill's roof or in its way under it)
     if (r.y <= ground + 0.03) {
         if (r.air > 0.12 && r.vy < -3.0) { r.landAt = now; r.landV = -r.vy }   // a landing (the camera and the sound take it)
         // on it: the ground's own rate is the pod's vertical speed (up a ramp it climbs at the ramp's rate, and keeps it past the lip)

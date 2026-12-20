@@ -952,7 +952,7 @@ class GameEngine(
             if (!blocked) {
                 // the line of the boom rises from the orb's eye height to the camera's: ground over it (a crest behind) ends it too
                 val line = podY + 1.0 + (up - 1.0) * (t / back)
-                if (World.surface(px, pz, r.inTube) + CAM_GROUND > line) blocked = true
+                if (World.surface(px, pz, r.inTube, podY) + CAM_GROUND > line) blocked = true
             }
             if (blocked) { free = t - CHASE_STEP; break }
             t += CHASE_STEP
@@ -989,7 +989,7 @@ class GameEngine(
         val sinceLand = t - r.landAt
         val land = if (sinceLand in 0.0..0.45) -sin(sinceLand / .45 * PI) * min(1.0, r.landV / 14.0) * .35 else 0.0
         // what the camera is in: a tunnel's dark, a tube under the water (the renderer darkens and tints by these)
-        tunnelK += (World.inTunnel(s.x, s.z) - tunnelK) * min(1.0, raw * 4.0)
+        tunnelK += (World.inTunnel(s.x, s.z, r.y) - tunnelK) * min(1.0, raw * 4.0)
         val wet = if (World.underwater(s.x, podY + 1.05, s.z) != null) 1.0 else 0.0
         underwaterK += (wet - underwaterK) * min(1.0, raw * 6.0)
         val k = (r.speed / raceTop(s.difficulty)).coerceIn(0.0, 1.4)
@@ -1029,13 +1029,13 @@ class GameEngine(
             val limit = cap + (under - cap) * w
             if (limit < cap) cap = limit
         }
-        val floorY = World.surface(c.ex, c.ez, r.inTube) + CHASE_GROUND
+        val floorY = World.surface(c.ex, c.ez, r.inTube, podY) + CHASE_GROUND
         val goal = max(cap, max(podY + CHASE_MIN_UP, floorY))
         if (!chaseSet || goal < chaseY) { chaseY = goal; chaseSet = true } else chaseY += (goal - chaseY) * min(1.0, raw * 3.0)
         c.ey = max(chaseY, floorY) + hum + land
         c.tx = s.x - sin(vh) * 18; c.tz = s.z - cos(vh) * 18
         // the view tilts with the ground ahead (up a hill, down into a dip) and with the flight (nose up off a ramp, down to the landing)
-        val ahead = World.surface(c.tx, c.tz, r.inTube) - World.surface(s.x, s.z, r.inTube)
+        val ahead = World.surface(c.tx, c.tz, r.inTube, podY) - World.surface(s.x, s.z, r.inTube, podY)
         val pitchGoal = if (r.air > 0) (r.vy / max(8.0, r.speed)) * 18 * .55 else ahead * .6
         lookPitch += (pitchGoal.coerceIn(-9.0, 9.0) - lookPitch) * min(1.0, raw * 4.0)
         c.ty = podY + view.look + lookPitch   // (it looks down a little: the orb is in the lower middle of the picture, the way ahead above it)

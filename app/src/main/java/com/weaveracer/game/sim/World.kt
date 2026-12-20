@@ -15,6 +15,8 @@
  * 1.5.0: a ridge, and the two ends of a lake's glass tube, are HILLS now ([Hill]): a long hill with a gentle foot (no more slab on the
  * plain), a cutting that leads into each portal, and the way (the tunnel, the tube) through it. The ground under it is still the plain's
  * (the pod rides it), the hill is a mesh over it whose outline the pod meets as a bank ([hillPush]); the forest comes up to its foot.
+ * 1.9.6: nothing sticks out any more. A hill's skin and a canyon's walls are ground a pod RIDES OVER ([skinAt], [surface]): the flank is a slope, the crown a
+ * crest it flies off. Only the way through a hill (its walls) and the inner face of a canyon wall guide a pod that is down in them. Ramps are twice as wide.
  * Pure Kotlin: WorldTest.
  */
 package com.weaveracer.game.sim
@@ -32,7 +34,10 @@ import kotlin.math.sin
 const val WORLD_CELL = 220.0
 /** Ramps: their length (the rise), half width and height at the lip (m). */
 const val RAMP_LEN = 15.0
-const val RAMP_HALF = 4.5
+/** (1.9.6: twice as wide as before, it was 4.5: a ramp is 18 m across) */
+const val RAMP_HALF = 9.0
+/** How wide (m) a ramp's side shoulder is: it falls from the full rise to nothing over this (was 1.2; scaled with the width). */
+const val RAMP_EDGE = 2.4
 const val RAMP_H = 3.2
 /** A lake's basin: how deep its bottom is under the water (m). */
 const val LAKE_DEPTH = 7.0
@@ -55,13 +60,24 @@ const val RIDGE_H = 13.0
 const val RIDGE_CUT = 34.0
 const val TUNNEL_HALF = 5.5
 const val TUNNEL_H = 7.0
-/** A hill's flank is a bank a pod may ride up to this high (m); above it, it is rock (the pod is stopped, a hard hit crashes it). */
+/** 1.9.6: a hill's flank is ground the pod rides over. This is how high the walls of the way through it (a tunnel, a cutting) must be (m) before they guide a pod that is down in the way. */
 const val HILL_RIDE = 1.0
-/** A canyon: its length, the half width of its floor between the walls, the walls' thickness and height (m). */
+/**
+ * A canyon: its length, the half width of its floor between the walls and the walls' height (m). 1.9.6: a wall is ground, not a slab standing on it:
+ * from the floor's edge an inner face rises [CANYON_FACE] m wide (the pod on the floor is guided along it), a top of [CANYON_TOP] m, and on the
+ * outside a long bank of [CANYON_SLOPE] m a pod rides up and over; [CANYON_WALL] is the whole width of a wall.
+ */
 const val CANYON_LEN = 130.0
 const val CANYON_HALF = 8.0
-const val CANYON_WALL = 9.0
+const val CANYON_FACE = 3.0
+const val CANYON_TOP = 4.0
+const val CANYON_SLOPE = 24.0
+const val CANYON_WALL = CANYON_FACE + CANYON_TOP + CANYON_SLOPE
 const val CANYON_H = 17.0
+/** 1.9.6: the hills' and walls' skin lies this much over the plain where it is more than half a metre high (and eases in from nothing), so it never z-fights with the ground. */
+const val SKIN_LIFT = 0.1
+/** 1.9.6: over a hill's roofed way the pod is on the roof when it is within this of the roof's skin (m), else it is in the way under it. */
+const val ROOF_LAYER = 3.0
 /**
  * The forest is thinner than the runner's: a pod at 40 m/s needs room (the lattice's share of cells with a tree). 1.5.0: 0.20 in a grove,
  * and [forestShare] thins it to [GLADE_MIN] of that in the glades, so there are open stretches to speed over and groves to weave in.
@@ -269,7 +285,7 @@ object World {
         if (u <= 0 || u >= RAMP_LEN) return 0.0
         val l = abs(px * r.dz - pz * r.dx)
         if (l >= RAMP_HALF) return 0.0
-        val side = ((RAMP_HALF - l) / 1.2).coerceIn(0.0, 1.0)
+        val side = ((RAMP_HALF - l) / RAMP_EDGE).coerceIn(0.0, 1.0)
         return RAMP_H * (u / RAMP_LEN).pow(1.25) * side * side * (3 - 2 * side)
     }
 
@@ -335,15 +351,70 @@ object World {
         return null
     }
 
+    private fun smooth01(t: Double): Double { val c = t.coerceIn(0.0, 1.0); return c * c * (3 - 2 * c) }
+
+    /** How high the skin lies over the plain where a hill or a wall rises [r] m: the rise, lifted a hair so it never z-fights with the ground (eased in from nothing). */
+    fun skinOver(r: Double) = r + SKIN_LIFT * minOf(1.0, r / 0.5)
+
+    /** A canyon wall's rise (m) [o] m out from the floor's edge: the inner face, the top, and the long bank down on the outside (1.9.6). */
+    fun canyonWall(o: Double): Double = when {
+        o <= 0.0 -> 0.0
+        o < CANYON_FACE -> CANYON_H * smooth01(o / CANYON_FACE)
+        o < CANYON_FACE + CANYON_TOP -> CANYON_H
+        o < CANYON_WALL -> CANYON_H * (1 - smooth01((o - CANYON_FACE - CANYON_TOP) / CANYON_SLOPE))
+        else -> 0.0
+    }
+
+    /** The share (0..1) of its height a canyon's wall has [u] m along it: it runs down to nothing at the two ends. */
+    fun canyonEnd(u: Double): Double = (1.0 - (2 * abs(u) / CANYON_LEN).pow(8)).coerceIn(0.0, 1.0)
+
     /**
-     * What a pod at (x, z) rides on: the ground, or the water of a lake over it - unless the pod is in the lake's tube ([inTube]), where
-     * it rides the bottom.
+     * 1.9.6: a hill's skin and a canyon wall's are ground a pod rides on, not rock that stops it. This is how high that surface lies over the
+     * plain at (x, z) ([g] the plain's height there), or -1 where there is none: past the hill, in an open cutting, on a canyon's floor. Over a
+     * hill's roofed way the pod is either under the roof (down in the way: no skin for it) or on it, by its height [y].
      */
-    fun surface(x: Double, z: Double, inTube: Boolean): Double {
+    fun skinAt(x: Double, z: Double, y: Double = Double.POSITIVE_INFINITY, g: Double = groundHeight(x, z)): Double {
+        val c = cellAt(x, z)
+        var best = -1.0
+        for (r in c.ridges) best = max(best, hillSkin(r.hill, x, z, y, g))
+        for (k in c.lakes) for (h in k.hills) best = max(best, hillSkin(h, x, z, y, g))
+        for (cy in c.canyons) best = max(best, canyonSkin(cy, x, z))
+        return best
+    }
+
+    private fun hillSkin(h: Hill, x: Double, z: Double, y: Double, g: Double): Double {
+        val u = h.along(x, z); val l = h.across(x, z)
+        val a = abs(u); val b = abs(l)
+        if (a >= h.reach || b >= h.wide) return -1.0
+        val r = h.rise(u, l)
+        if (r <= 0.0) return -1.0
+        val top = skinOver(r)
+        if (b < h.way) {
+            if (a > h.half) return -1.0                    // the open cutting: the way is dug out, the floor is the plain
+            if (y < g + top - ROOF_LAYER) return -1.0      // down in the way, under its roof
+        }
+        return top
+    }
+
+    private fun canyonSkin(cy: Canyon, x: Double, z: Double): Double {
+        val (u, l) = canyonLocal(cy, x, z)
+        if (abs(u) >= CANYON_LEN / 2) return -1.0
+        val o = abs(l) - CANYON_HALF
+        if (o <= 0.0) return -1.0                          // the floor
+        val r = canyonWall(o) * canyonEnd(u)
+        return if (r <= 0.0) -1.0 else skinOver(r)
+    }
+
+    /**
+     * What a pod at (x, z), at height [y], rides on: the ground, a hill's or a canyon wall's skin (1.9.6: it rides over them, nothing stops it),
+     * or the water of a lake over it - unless the pod is in the lake's tube ([inTube]), where it rides the bottom.
+     */
+    fun surface(x: Double, z: Double, inTube: Boolean, y: Double = Double.POSITIVE_INFINITY): Double {
         val g = groundHeight(x, z)
         if (inTube) return g
-        val k = waterAt(x, z) ?: return g
-        return max(g, k.level)
+        val base = g + max(0.0, skinAt(x, z, y, g))
+        val k = waterAt(x, z) ?: return base
+        return max(base, k.level)
     }
 
     /**
@@ -367,10 +438,12 @@ object World {
     }
 
     /** How deep (0..1) the point is in a ridge's tunnel: 1 in its middle part, easing to 0 at its mouths (for the light). */
-    fun inTunnel(x: Double, z: Double): Double {
+    fun inTunnel(x: Double, z: Double, y: Double = Double.NEGATIVE_INFINITY): Double {
         for (r in cellAt(x, z).ridges) {
             val (u, l) = ridgeLocal(r, x, z)
             if (abs(l) > r.hill.way || abs(u) > r.hill.half) continue
+            // (1.9.6: a pod riding over the roof is not in the tunnel)
+            if (y > groundHeight(x, z) + r.hill.rise(u, l) - ROOF_LAYER) return 0.0
             return ((r.hill.half - abs(u)) / 9.0).coerceIn(0.0, 1.0)
         }
         return 0.0
@@ -388,7 +461,8 @@ object World {
         }
         for (cy in c.canyons) {
             val (u, l) = canyonLocal(cy, x, z)
-            for ((fu, side) in cy.falls) if (abs(u - fu) < 3.8 && l * side > CANYON_HALF - 4.5) return true
+            // (1.9.6: at the foot of the wall's face; a pod riding the bank or the top is not in the spray)
+            for ((fu, side) in cy.falls) if (abs(u - fu) < 3.8 && l * side > CANYON_HALF - 4.5 && l * side < CANYON_HALF + 1.0) return true
         }
         return false
     }
@@ -414,15 +488,13 @@ object World {
         val c = cellAt(x, z)
         for (r in c.ridges) hillPush(r.hill, x, z, y, rad)?.let { return it }
         for (cy in c.canyons) {
+            // (1.9.6) only the inner face of a wall guides a pod that is down on the floor; a pod on the top or the bank outside rides over
             val (u, l) = canyonLocal(cy, x, z)
-            if (abs(u) < CANYON_LEN / 2 + rad) {
-                val inner = CANYON_HALF; val outer = CANYON_HALF + CANYON_WALL
+            if (abs(u) < CANYON_LEN / 2) {
+                val wallH = CANYON_H * canyonEnd(u)
                 val a = abs(l)
-                if (a > inner - rad && a < outer + rad) {
-                    // into the wall from the floor: back to the floor; from outside: back out
-                    val d = if (a < (inner + outer) / 2) (inner - rad - a) else (outer + rad - a)
-                    val dl = d * sign(l)
-                    // (the lateral direction of the canyon here: its local axis is bent by the S, close enough for a push)
+                if (wallH > HILL_RIDE && a > CANYON_HALF - rad && a < CANYON_HALF + CANYON_FACE && y < groundHeight(x, z) + wallH * 0.5) {
+                    val dl = (CANYON_HALF - rad - a) * sign(l)
                     return Pair(cy.dz * dl, -cy.dx * dl)
                 }
             }
@@ -441,40 +513,19 @@ object World {
     }
 
     /**
-     * Hill [h] against a circle at (x, z), radius [rad], floor at [y]. In the way, while the way's walls are higher than a pod may climb
-     * ([HILL_RIDE]) it is kept inside them. Outside it, the flank is a bank up to [HILL_RIDE] high and rock above: a pod that has reached the
-     * rock (counting its radius along the slope) is taken back down the slope to where it just clears it. A pod over the hill (flying) is free.
+     * Hill [h] against a circle at (x, z), radius [rad], floor at [y] (1.9.6). The hill is ground: its flank and its crown are ridden over (see
+     * [skinAt]), nothing there stops a pod. Only the way through it has walls: while they are higher than a pod may climb ([HILL_RIDE]) a pod down
+     * in the way is kept inside them (guided along them, not stopped). A pod on the skin (over the roof, or on the cutting's rim) is free to ride on or fall in.
      */
     private fun hillPush(h: Hill, x: Double, z: Double, y: Double, rad: Double): Pair<Double, Double>? {
         val u = h.along(x, z); val l = h.across(x, z)
         val a = abs(u); val b = abs(l)
-        if (a >= h.reach + rad || b >= h.wide + rad) return null
-        val s = sign(l)
-        if (b <= h.way) {
-            if (a < h.reach && b > h.way - rad && h.rise(u, h.way) > HILL_RIDE) {
-                val d = (h.way - rad - b) * s
-                return Pair(h.dz * d, -h.dx * d)
-            }
-            return null
-        }
-        val r0 = h.rise(u, l)
-        if (r0 <= 0.0 && a >= h.reach) return null
-        if (y > groundHeight(x, z) + r0 + 0.3) return null
-        val e = 0.8
-        val gu = (h.rise(u + e, l) - h.rise(u - e, l)) / (2 * e)
-        val gl = (h.rise(u, l + e) - h.rise(u, l - e)) / (2 * e)
-        val g = hypot(gu, gl)
-        val eff = r0 + rad * g
-        if (eff <= HILL_RIDE) return null
-        val du: Double; val dl: Double
-        if (g < 0.03) {
-            // on a crown (only from deep inside the hill, e.g. after a landing): out across, the short way
-            du = 0.0; dl = s * (h.widthAt(u) - b + rad)
-        } else {
-            val step = (eff - HILL_RIDE) / g + 0.02
-            du = -gu / g * step; dl = -gl / g * step
-        }
-        return Pair(h.dx * du + h.dz * dl, h.dz * du - h.dx * dl)
+        if (a >= h.reach || b > h.way || b <= h.way - rad) return null
+        val edge = h.rise(u, h.way)
+        if (edge <= HILL_RIDE) return null
+        if (y > groundHeight(x, z) + edge - 1.0) return null
+        val d = (h.way - rad - b) * sign(l)
+        return Pair(h.dz * d, -h.dx * d)
     }
 
     private fun sign(v: Double) = if (v < 0) -1.0 else 1.0

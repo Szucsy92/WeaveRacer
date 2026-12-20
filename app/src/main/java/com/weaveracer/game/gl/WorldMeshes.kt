@@ -6,6 +6,10 @@
  * bottom, and the water's disk. Each sits on the ground (groundHeight at every vertex). The rock is roughened with a deterministic noise
  * (only above 2 m: the foot is smooth, it is what the pod meets), so every hill and wall is different and the light picks out its facets.
  *
+ * 1.9.6: the hills' skin and the canyon walls are GROUND now (sim/World.kt, skinAt: the pod rides over them), so they look like it: the same heights the pod
+ * rides (no roughness), the ground's own world-space texture coordinates (the same maps and the same scale as the ground shader's: no seam, no difference
+ * from outside) and the ground's material (the renderer draws them with it).
+ *
  * Every surface's normals point out of the solid (or, for the tunnel and the cutting's walls, into the open), and every triangle is
  * wound to face where its normals point: the lit shader flips the normal of a back face, so the winding must agree.
  */
@@ -55,6 +59,15 @@ object WorldGeo {
                 val dot = d.nor[k * 3] * want[k * 3] + d.nor[k * 3 + 1] * want[k * 3 + 1] + d.nor[k * 3 + 2] * want[k * 3 + 2]
                 if (dot < 0) { d.nor[k * 3] = -d.nor[k * 3]; d.nor[k * 3 + 1] = -d.nor[k * 3 + 1]; d.nor[k * 3 + 2] = -d.nor[k * 3 + 2] }
             }
+            // the ground's texture coordinates: world x, z over 4.5 m, exactly the ground shader's (GROUND_VS: vUv = w / 4.5), so the maps run on from the
+            // ground into the hill without a seam. A steep face (a wall) would smear them: there they run along the face and up it instead.
+            for (k in 0 until n) {
+                val x = pos[k * 3]; val y = pos[k * 3 + 1]; val z = pos[k * 3 + 2]
+                val nx = d.nor[k * 3]; val ny = d.nor[k * 3 + 1]; val nz = d.nor[k * 3 + 2]
+                val flat = kotlin.math.hypot(nx, nz)
+                if (abs(ny) >= 0.55f || flat < 1e-4f) { d.uv[k * 2] = x / 4.5f; d.uv[k * 2 + 1] = z / 4.5f }
+                else { val tx = -nz / flat; val tz = nx / flat; d.uv[k * 2] = (x * tx + z * tz) / 4.5f; d.uv[k * 2 + 1] = y / 4.5f }
+            }
             return d
         }
     }
@@ -63,13 +76,14 @@ object WorldGeo {
     private fun rock(x: Double, y: Double, z: Double): Double =
         (sin(x * 0.31 + y * 0.17) * cos(z * 0.27 - y * 0.21) * 0.6 + sin(x * 0.83 - z * 0.71 + y * 0.5) * 0.3 + sin((x + z) * 1.9 + y * 1.3) * 0.1)
 
-    /** The height of a hill's skin at (x, z) = local (u, l): the plain + its rise (rough only above 2 m), or under the plain where it ends. */
+    /**
+     * The height of a hill's skin at (x, z) = local (u, l): exactly what a pod rides (World.skinAt: the plain + the rise, lifted a hair), or under the
+     * plain where the hill ends. (1.9.6: no roughness any more: the skin is ground, smooth, and the pod rides what is drawn.)
+     */
     fun skinY(h: Hill, u: Double, l: Double, x: Double, z: Double): Double {
         val r = h.rise(u, l)
         if (r <= 0.0) return groundHeight(x, z) - 0.6
-        val k = ((r - 2.0) / 6.0).coerceIn(0.0, 1.0)
-        val rough = 1.0 + 0.14 * rock(x, r * 0.5, z) * (k * k * (3 - 2 * k))
-        return groundHeight(x, z) + r * rough + 0.1
+        return groundHeight(x, z) + World.skinOver(r)
     }
 
     /**
@@ -167,54 +181,35 @@ object WorldGeo {
         return b.build()
     }
 
-    /** A canyon's two walls: each a rough rock band (its inner face steep, its top uneven, its outer side falling to the ground). */
+    /**
+     * A canyon's two walls (1.9.6: ground, ridden over): from the floor's edge an inner face, a top, and a long bank down on the outside, with the same
+     * heights World.canyonWall gives a pod's ride; they run down to nothing at the ends and the foot goes under the plain.
+     */
     fun canyon(c: Canyon): MeshData {
         val b = B()
         val rx = c.dz; val rz = -c.dx
         val stations = 53
-        // the cross-section (m out from the floor's middle, m up), from the floor up the inner face, over the top, down the outside
-        val prof = arrayOf(0.0 to -0.6, 0.3 to 4.0, 0.0 to 8.5, 0.6 to 13.0, 1.4 to 1.0, 4.5 to 1.06, CANYON_WALL - 2.5 to 0.96, CANYON_WALL to 0.55, CANYON_WALL + 3.5 to -0.6)
+        // the cross-section: m out from the floor's edge. Close together up the face, wider over the top and down the bank
+        val offs = ArrayList<Double>()
+        for (o in doubleArrayOf(0.0, 0.4, 0.9, 1.5, 2.2, 3.0, 4.0, 5.5, CANYON_FACE + CANYON_TOP)) offs += o
+        for (i in 1..10) offs += CANYON_FACE + CANYON_TOP + CANYON_SLOPE * i / 10
         for (side in intArrayOf(-1, 1)) {
-            val grid = Array(stations) { IntArray(prof.size) }
-            val mid = Array(stations) { DoubleArray(3) }
-            val pts = Array(stations) { Array(prof.size) { DoubleArray(3) } }
+            val grid = Array(stations) { IntArray(offs.size) }
             for (i in 0 until stations) {
                 val u = -CANYON_LEN / 2 + CANYON_LEN * i / (stations - 1)
                 val off = c.offset(u)
-                val endK = 1 - (abs(u) / (CANYON_LEN / 2)).pow(8)
-                for ((k, pr) in prof.withIndex()) {
-                    val (o, hRaw) = pr
+                val endK = World.canyonEnd(u)
+                for ((k, o) in offs.withIndex()) {
                     val lat = off + side * (CANYON_HALF + o)
-                    val bx = c.x + c.dx * u + rx * lat; val bz = c.z + c.dz * u + rz * lat
-                    // heights: the profile's own for the face, the wall's height (with its roughness) for the top
-                    val h = when {
-                        hRaw < 0 -> hRaw
-                        hRaw <= 1.2 && k in 4..7 -> CANYON_H * hRaw * endK * (1 + 0.12 * rock(bx, 3.0, bz))
-                        else -> hRaw * endK
-                    }
-                    val jitter = 0.7 * rock(bx * 1.3, h * 0.7, bz * 1.3)
-                    val x = bx + rx * side * jitter; val z = bz + rz * side * jitter
-                    pts[i][k] = doubleArrayOf(x, groundHeight(bx, bz) + h, z)
+                    val px = c.x + c.dx * u + rx * lat; val pz = c.z + c.dz * u + rz * lat
+                    val r = World.canyonWall(o) * endK
+                    val y = if (r <= 0.0) groundHeight(px, pz) - 0.6 else groundHeight(px, pz) + World.skinOver(r)
+                    // the face looks into the canyon, the top up, the bank out and up
+                    val toFloor = if (o < CANYON_FACE + CANYON_TOP * 0.5) 2.0 else -0.3
+                    grid[i][k] = b.v(px, y, pz, -side * rx * toFloor, 1.0, -side * rz * toFloor)
                 }
-                // the inside of the wall's section (for the normals' side)
-                val ml = off + side * (CANYON_HALF + CANYON_WALL * 0.5)
-                val mx = c.x + c.dx * u + rx * ml; val mz = c.z + c.dz * u + rz * ml
-                mid[i] = doubleArrayOf(mx, groundHeight(mx, mz) + CANYON_H * 0.4 * endK, mz)
             }
-            for (i in 0 until stations) for (k in prof.indices) {
-                val p = pts[i][k]; val m = mid[i]
-                grid[i][k] = b.v(p[0], p[1], p[2], p[0] - m[0], p[1] - m[1], p[2] - m[2])
-            }
-            for (i in 0 until stations - 1) for (k in 0 until prof.size - 1) b.quad(grid[i][k], grid[i + 1][k], grid[i + 1][k + 1], grid[i][k + 1])
-            // the two ends: a fan from the section's inside
-            for (end in intArrayOf(0, stations - 1)) {
-                val sgn = if (end == 0) -1.0 else 1.0
-                val m = mid[end]
-                val centre = b.v(m[0], m[1], m[2], c.dx * sgn, 0.0, c.dz * sgn)
-                val ring = IntArray(prof.size) { k -> val p = pts[end][k]; b.v(p[0], p[1], p[2], c.dx * sgn, 0.0, c.dz * sgn) }
-                for (k in 0 until prof.size - 1) b.tri(centre, ring[k], ring[k + 1])
-                b.tri(centre, ring[prof.size - 1], ring[0])
-            }
+            for (i in 0 until stations - 1) for (k in 0 until offs.size - 1) b.quad(grid[i][k], grid[i + 1][k], grid[i + 1][k + 1], grid[i][k + 1])
         }
         return b.build()
     }

@@ -162,6 +162,17 @@ object Courses {
     private fun c(x: Double, z: Double, r: Double) = Corner(x, z, r)
     private fun lanes(vararg l: Double) = l
 
+    /**
+     * 1.9.6: a ramp is twice as wide (RAMP_HALF 9, 18 m across), so three abreast no longer fit the 45 m course: a row of three becomes two wide ones,
+     * two stand at least 20 m apart (no overlap), and none reaches past the verge.
+     */
+    private fun rampLanes(l: DoubleArray): DoubleArray {
+        var lanes = if (l.size >= 3) doubleArrayOf(-11.5, 11.5) else l
+        if (lanes.size == 2 && abs(lanes[1] - lanes[0]) < 20.0) { val m = (lanes[0] + lanes[1]) / 2; lanes = doubleArrayOf(m - 10.0, m + 10.0) }
+        val lim = RACE_HALF_WIDTH - RAMP_HALF - 0.5
+        return DoubleArray(lanes.size) { lanes[it].coerceIn(-lim, lim) }
+    }
+
     val specs: List<CourseSpec> = listOf(
         // 1: jumps in plenty, a hill to climb over and a gorge to run through, on a big rounded rectangle
         CourseSpec("Jump Park",
@@ -337,7 +348,7 @@ object Courses {
         val edge = DoubleArray(n) { RACE_EDGE }
         for (rs in spec.ramps) {
             val i = at(rs.s)
-            for (lane in rs.lanes) ramps += Ramp(xs[i] - dzs[i] * lane, zs[i] + dxs[i] * lane, dxs[i], dzs[i])
+            for (lane in rampLanes(rs.lanes)) ramps += Ramp(xs[i] - dzs[i] * lane, zs[i] + dxs[i] * lane, dxs[i], dzs[i])
         }
         for (rg in spec.ridges) {
             val i = at(rg.s)

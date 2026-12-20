@@ -11,6 +11,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.After
 import org.junit.Test
+import kotlin.math.atan2
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
@@ -221,6 +222,23 @@ class RaceTest {
         // and it turns at the runner's rate: 1.5 rad/s at full steering (1.5 s: 2.25 rad, less what the air took)
         val turned = abs(h0 - s.heading)
         assertTrue("turned $turned rad", turned > 1.6 && turned < 2.3)
+    }
+
+    @Test fun aPodInTheAirIsSteeredToo() {
+        // 1.9.6: in the air the pod turns as on the ground and its way swings round to its nose (it used to fly straight on, only the nose turned)
+        val s = race(Difficulty.NORMAL)
+        s.phase = Phase.RUNNING; s.race.countdown = 0.0
+        s.trees = emptyList()
+        s.race.vx = -sin(s.heading) * 30; s.race.vz = -cos(s.heading) * 30
+        s.race.y = groundHeight(s.x, s.z) + 80.0; s.race.vy = 0.0; s.race.air = 0.5; s.race.groundPrev = s.race.y
+        val h0 = s.heading
+        repeat(30) { stepSimulation(s, 1.0, 1.0 / 60) }
+        assertTrue("still in the air", s.race.air > 0.0)
+        val hv = atan2(-s.race.vx, -s.race.vz)
+        assertTrue("the nose turned ${abs(s.heading - h0)}", abs(s.heading - h0) > 0.6)
+        assertTrue("the way turned only ${abs(hv - h0)}", abs(hv - h0) > 0.4)
+        assertTrue("the way is far from the nose: ${abs(hv - s.heading)}", abs(hv - s.heading) < 0.4)
+        assertEquals("speed is kept", 30.0, s.race.speed, 1.5)
     }
 
     @Test fun aTrunkGuidesThePodAlongItselfAndNothingThrowsItBack() {

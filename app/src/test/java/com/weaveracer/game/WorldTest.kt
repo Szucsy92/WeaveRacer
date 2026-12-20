@@ -94,7 +94,7 @@ class WorldTest {
         assertEquals(0.0, s.race.air, 0.0)
     }
 
-    @Test fun aTunnelTakesThePodThroughAndTheRockStopsIt() {
+    @Test fun aTunnelTakesThePodThroughAndFromTheSideItRidesOverTheHill() {
         val (gx, gz) = findCell(Feature.RIDGE)
         val rg = World.cell(gx, gz).ridge!!
         // along the tunnel: in at one end, out at the other, never in the rock
@@ -110,15 +110,20 @@ class WorldTest {
         assertTrue(inside > 20)
         assertTrue("came out: ${World.ridgeLocal(rg, s.x, s.z)}", World.ridgeLocal(rg, s.x, s.z).first > RIDGE_LEN / 2)
         assertEquals(0, s.race.crashes)
-        // from the side: the rock stops it, a crash
+        // 1.9.6: from the side nothing stops it: the hill is ground, the pod rides up its flank, over the crown and on (no crash, never under the skin)
         val t = pod(rg.x + rg.dz * 50, rg.z - rg.dx * 50, -rg.dz, rg.dx, 36.0)
         t.trees = emptyList()
-        repeat(60 * 3) { stepSimulation(t, 0.0, 1.0 / 60) }
+        var highest = 0.0
+        repeat(60 * 3) {
+            stepSimulation(t, 0.0, 1.0 / 60)
+            highest = max(highest, t.race.y - groundHeight(t.x, t.z))
+        }
         assertTrue("went through: ${World.ridgeLocal(rg, t.x, t.z)}", abs(World.ridgeLocal(rg, t.x, t.z).second) >= RIDGE_HALF * 0.8)
-        assertTrue(t.race.crashes >= 1)
+        assertTrue("it climbed the hill: $highest", highest > 6.0)
+        assertEquals(0, t.race.crashes)
     }
 
-    @Test fun aCanyonWallStopsIt() {
+    @Test fun aCanyonWallGuidesAPodOnTheFloor() {
         val (gx, gz) = findCell(Feature.CANYON)
         val c = World.cell(gx, gz).canyon!!
         // on the floor at the middle, driving straight at a wall
@@ -129,6 +134,37 @@ class WorldTest {
         val (_, l) = World.canyonLocal(c, s.x, s.z)
         assertTrue("in the wall: $l", abs(l) < CANYON_HALF)
         assertTrue(s.race.crashes >= 1)
+    }
+
+    @Test fun aCanyonWallIsARidableBankFromOutside() {
+        val (gx, gz) = findCell(Feature.CANYON)
+        val c = World.cell(gx, gz).canyon!!
+        // 1.9.6: from outside the wall is a long bank: the pod rides up it (no crash on the way), it is not a slab that stops it
+        val mx = c.x + c.dz * c.offset(0.0); val mz = c.z - c.dx * c.offset(0.0)
+        val s = pod(mx + c.dz * 60, mz - c.dx * 60, -c.dz, c.dx, 30.0)
+        s.trees = emptyList()
+        var highest = 0.0
+        repeat(60 * 2) {
+            stepSimulation(s, 0.0, 1.0 / 60)
+            highest = max(highest, s.race.y - groundHeight(s.x, s.z))
+            assertTrue("under the skin", s.race.y >= groundHeight(s.x, s.z) - 1e-6)
+        }
+        assertTrue("it climbed the bank: $highest", highest > 8.0)
+        // and the skin is what is ridden: on the top, the surface is the wall's height over the plain
+        val (u, _) = World.canyonLocal(c, mx, mz)
+        val ox = c.x + c.dx * u + c.dz * (c.offset(u) + CANYON_HALF + CANYON_FACE + 1.0); val oz = c.z + c.dz * u - c.dx * (c.offset(u) + CANYON_HALF + CANYON_FACE + 1.0)
+        assertEquals(groundHeight(ox, oz) + World.skinOver(CANYON_H * World.canyonEnd(u)), World.surface(ox, oz, false, 100.0), 0.05)
+        assertTrue(World.skinAt(mx, mz) < 0.0)   // (the floor has no skin)
+    }
+
+    @Test fun aRampIsAtLeastTwiceAsWide() {
+        assertTrue("half width $RAMP_HALF", RAMP_HALF >= 9.0)
+        val (gx, gz) = findCell(Feature.OPEN) { it.ramps.isNotEmpty() }
+        val r = World.cell(gx, gz).ramps.first()
+        // across the lip, 8 m off its middle (it was off the ramp before) there is still a good rise, and just beyond the half width none
+        val lipX = r.x + r.dx * (RAMP_LEN - 1.0); val lipZ = r.z + r.dz * (RAMP_LEN - 1.0)
+        assertTrue(World.rampRise(r, lipX + r.dz * 8.0, lipZ - r.dx * 8.0) > 1.0)
+        assertEquals(0.0, World.rampRise(r, lipX + r.dz * (RAMP_HALF + 0.1), lipZ - r.dx * (RAMP_HALF + 0.1)), 0.0)
     }
 
     @Test fun aTubeTakesThePodUnderTheWater() {
@@ -192,20 +228,29 @@ class WorldTest {
         assertNull(World.pushOut(h.x + h.dz * (h.wide + 10), h.z - h.dx * (h.wide + 10), groundHeight(h.x, h.z), POD_RADIUS, false))
     }
 
-    @Test fun aHillsFlankStopsAPodAtTheBankAndThePodNeverEndsInsideIt() {
+    @Test fun aHillsFlankIsRiddenOverAndThePodNeverEndsInsideIt() {
         val (gx, gz) = findCell(Feature.RIDGE)
         val rg = World.cell(gx, gz).ridge!!
         val h = rg.hill
-        // from the side, towards the middle of the hill at several places along it (not the way): the pod stays on the plain side of the bank
+        // 1.9.6: from the side, towards the middle of the hill at several places along it (not the way): the flank is ground, nothing stops the pod
         for (at in listOf(-25.0, -10.0, 8.0, 22.0)) {
             val fx = h.x + h.dx * at; val fz = h.z + h.dz * at
             val s = pod(fx + h.dz * 70, fz - h.dx * 70, -h.dz, h.dx, 34.0)
             s.trees = emptyList()
-            repeat(60 * 3) { stepSimulation(s, 0.0, 1.0 / 60) }
-            val l = h.across(s.x, s.z); val u = h.along(s.x, s.z)
-            assertTrue("inside the hill at $at: $u, $l, rise ${h.rise(u, l)}", h.rise(u, l) <= HILL_RIDE + 0.05)
-            assertTrue("crashed at $at", s.race.crashes >= 1)
+            var highest = 0.0
+            repeat(60 * 3) {
+                stepSimulation(s, 0.0, 1.0 / 60)
+                highest = max(highest, s.race.y - groundHeight(s.x, s.z))
+                assertTrue("inside the hill at $at", s.race.y >= groundHeight(s.x, s.z) - 1e-6)
+            }
+            assertTrue("it never climbed at $at: $highest", highest > 5.0)
+            assertEquals("crashed at $at", 0, s.race.crashes)
         }
+        // the way's walls still guide a pod that is down in it: dead-on at one, it slides along and stays inside
+        val w = pod(h.x - h.dx * 10 + h.dz * 2.0, h.z - h.dz * 10 - h.dx * 2.0, h.dz, -h.dx, 20.0)
+        w.trees = emptyList()
+        repeat(60) { stepSimulation(w, 0.0, 1.0 / 60) }
+        assertTrue("left the way: ${h.across(w.x, w.z)}", abs(h.across(w.x, w.z)) <= h.way + 0.05)
     }
 
     @Test fun theTubeIsDugIntoTwoHills() {

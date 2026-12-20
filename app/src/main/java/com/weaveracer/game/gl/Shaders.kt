@@ -8,6 +8,7 @@ package com.weaveracer.game.gl
 import com.weaveracer.game.sim.PolarGround
 import com.weaveracer.game.sim.ReliefPiece
 import com.weaveracer.game.sim.LAKE_DEPTH
+import com.weaveracer.game.sim.RAMP_EDGE
 import com.weaveracer.game.sim.RAMP_H
 import com.weaveracer.game.sim.RAMP_HALF
 import com.weaveracer.game.sim.RAMP_LEN
@@ -80,7 +81,7 @@ float gh(float x, float z) {
     float u = dot(p, r.zw);
     float l = abs(p.x * r.w - p.y * r.z);
     if (u <= 0.0 || u >= ${RAMP_LEN} || l >= ${RAMP_HALF}) continue;
-    float side = clamp((${RAMP_HALF} - l) / 1.2, 0.0, 1.0);
+    float side = clamp((${RAMP_HALF} - l) / ${RAMP_EDGE}, 0.0, 1.0);
     g += ${RAMP_H} * pow(u / ${RAMP_LEN}, 1.25) * side * side * (3.0 - 2.0 * side);
   }
   if (uCourseOn > 0.5) { g += courseRise(x, z); if (uPolarOn > 0.5) g += polarRise(x, z); }

@@ -1946,7 +1946,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         }
     }
 
-    /** The rock of the hills (the ridges', the lake tubes' ends) and canyons near the player (their meshes made the first time; those left far behind freed). */
+    /** The ground-textured hills (the ridges', the lake tubes' ends) and canyon walls near the player (their meshes made the first time; those left far behind freed). */
     private fun drawWorldRock(s: Simulation) {
         if (!s.mode.pod || Gallery.active) return
         val near = ArrayList<Any>()
@@ -1955,7 +1955,9 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         for (k in World.lakesNear(s.x, s.z, 170.0, 4)) if (k.tube) { near.add(k); near.addAll(k.hills) }   // (the lake itself keeps its tube's glass mesh)
         val drop = worldMeshes.keys.filter { it !in near }
         for (k in drop) worldMeshes.remove(k)?.release()
-        material(litProg, Palette.rock, rough = .96f)
+        // 1.9.6: the hills and canyon walls are ground: the ground's own material and maps (their texture coordinates are the ground's, world x, z / 4.5)
+        material(litProg, Palette.ground, mode = 3, rough = .95f, maps = true, ns = .5f)
+        bindMaps(floorTex, floorN, floorR)
         for (f in near) {
             if (f is Lake) continue
             val m = worldMeshes.getOrPut(f) { Mesh(if (f is Hill) WorldGeo.hill(f) else WorldGeo.canyon(f as Canyon), 1) }
@@ -1994,15 +1996,11 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
      */
     private fun buildWorldSprites(s: Simulation, t: Double) {
         for (rg in World.ridgesNear(s.x, s.z, 150.0)) if (rg.falls) slopeFall(s, t, rg)
-        for (c in World.canyonsNear(s.x, s.z, 150.0)) for ((u, side) in c.falls) {
-            val off = c.offset(u) + side * (CANYON_HALF + .4)
-            val fx = c.x + c.dx * u + c.dz * off; val fz = c.z + c.dz * u - c.dx * off
-            curtain(s, t, fx, fz, c.dx, c.dz, 3.5, CANYON_H * .92, (u * 10).toInt())
-        }
+        for (c in World.canyonsNear(s.x, s.z, 150.0)) for ((u, side) in c.falls) canyonFall(s, t, c, u, side)
         for (r in World.rampsNear(s.x, s.z, 120.0, 16)) {
             val lx = r.x + r.dx * RAMP_LEN; val lz = r.z + r.dz * RAMP_LEN
-            for (k in -2..2) {
-                val px = lx + r.dz * k * 1.8 - r.dx * .3; val pz = lz - r.dx * k * 1.8 - r.dz * .3
+            for (k in -2..2) {   // (1.9.6: the row spans the wider ramp: 3.6 m apart)
+                val px = lx + r.dz * k * (RAMP_HALF / 2.5) - r.dx * .3; val pz = lz - r.dx * k * (RAMP_HALF / 2.5) - r.dz * .3
                 val g = groundHeight(px, pz) + .25
                 bRace.add(px, g, pz, .9, .9, Palette.rampLight, .55 + .35 * sin(t * 6 + k), .25)
             }
@@ -2037,6 +2035,37 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         for (k in 0 until 5) {
             val u = u0 + (k - 2) * 1.2
             val px = hl.x + hl.dx * u + rx * bFoot; val pz = hl.z + hl.dz * u + rz * bFoot
+            bRace.add(px, groundHeight(px, pz) + 1.0 + .4 * sin(t * 2 + k), pz, 4.5, 3.0, Palette.spray, .16)
+        }
+    }
+
+    /**
+     * A waterfall down a canyon wall's inner face (1.9.6: the wall is a bank now, a curtain hung straight down would float in front of it): streaks run down
+     * the face from its top to the floor, each column following the wall's own height, and the spray stands at its foot (the pod rides through it).
+     */
+    private fun canyonFall(s: Simulation, t: Double, c: Canyon, u0: Double, side: Int) {
+        val off0 = c.offset(u0)
+        if (hypot(c.x + c.dx * u0 + c.dz * off0 - s.x, c.z + c.dz * u0 - c.dx * off0 - s.z) > 140) return
+        val sd = side.toDouble()
+        var col = 0
+        var d = -2.1
+        while (d <= 2.1) {
+            val u = u0 + d
+            val off = c.offset(u)
+            for (k in 0 until 4) {
+                val p = (t * 0.2 + hash(col, 7, 91) + k * 0.25) % 1.0
+                val o = CANYON_FACE * (1.0 - p)                     // from the top of the face (p = 0) down to its foot
+                val lat = off + sd * (CANYON_HALF + o)
+                val px = c.x + c.dx * u + c.dz * lat; val pz = c.z + c.dz * u - c.dx * lat
+                val y = groundHeight(px, pz) + World.skinOver(World.canyonWall(o) * World.canyonEnd(u)) + 0.5
+                bRace.add(px - c.dz * sd * 0.3, y, pz + c.dx * sd * 0.3, .5, 1.5, Palette.fall, .34, y - groundHeight(px, pz))
+            }
+            d += .7; col++
+        }
+        for (k in 0 until 5) {
+            val u = u0 + (k - 2) * 1.2
+            val lat = c.offset(u) + sd * (CANYON_HALF + 0.6)
+            val px = c.x + c.dx * u + c.dz * lat; val pz = c.z + c.dz * u - c.dx * lat
             bRace.add(px, groundHeight(px, pz) + 1.0 + .4 * sin(t * 2 + k), pz, 4.5, 3.0, Palette.spray, .16)
         }
     }
