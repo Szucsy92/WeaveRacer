@@ -98,7 +98,7 @@ class PodBumpTest {
         assertEquals("at the Woodland pace", cruise, s.race.speed, 0.5)
         // the accelerator on top
         s.throttle = true
-        repeat(60 * 3) { stepRace(s, 0.0, 1.0 / 60) }
+        repeat(60 * 6) { stepRace(s, 0.0, 1.0 / 60) }
         val fast = s.race.speed
         assertTrue("accelerating: $fast m/s", fast > cruise * 1.8)
         // let go (1.9.1): the speed reached is KEPT, nothing takes it back to the pace
@@ -107,10 +107,10 @@ class PodBumpTest {
         assertEquals("let go: the speed is kept", fast, s.race.speed, 0.5)
     }
 
-    @Test fun theTopSpeedIsTwiceTheOldOne() {
-        assertEquals(68.0, raceTop(Difficulty.EASY), 1e-9)
-        assertEquals(76.0, raceTop(Difficulty.NORMAL), 1e-9)
-        assertEquals(84.0, raceTop(Difficulty.HARD), 1e-9)
+    @Test fun theTopSpeedIsTenPercentOverTheOldOne() {
+        assertEquals(37.4, raceTop(Difficulty.EASY), 1e-9)
+        assertEquals(41.8, raceTop(Difficulty.NORMAL), 1e-9)
+        assertEquals(46.2, raceTop(Difficulty.HARD), 1e-9)
     }
 
     @Test fun theBrakeLowersTheSpeedOnlyAsFarAsItWasHeldAndTheSpeedThenStays() {

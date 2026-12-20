@@ -27,8 +27,8 @@ const val RACE_HALF_WIDTH = 22.5    // (m) half the course's width (three times 
 const val RACE_EDGE = RACE_HALF_WIDTH - 0.9   // (m) where the edge glow runs, off the middle line
 const val RACE_GLOW_ALPHA = 0.55    // (0..1) brightness of the edge glow's sprites (1.7.1: was .16, far too faint)
 const val RACE_GLOW_GAP = 2.4       // (m) between two sprites of the edge glow along the course (close enough to run into one strip)
-const val RACE_ACCEL = 22.0         // (m/s2) thrust at a standstill, once the pedal has been down a while; it falls off towards the top speed (1.9.1: doubled with the top speed)
-const val RACE_ACCEL_BASE = 8.0     // (m/s2) the thrust at the first touch of the pedal (1.9.1: doubled with the top speed)...
+const val RACE_ACCEL = 11.0         // (m/s2) thrust at a standstill, once the pedal has been down a while; it falls off towards the top speed
+const val RACE_ACCEL_BASE = 4.0     // (m/s2) the thrust at the first touch of the pedal: gentle, like Woodland's pace...
 const val RACE_THRUST_RAMP = 2.5    // (s) ...growing to RACE_ACCEL while the pedal is held down (the acceleration is dynamic)
 const val RACE_BRAKE = 26.0         // (m/s2) the brake (the left side of the screen)
 // The computer pods' living line (1.4.0), after the Follow orb of Woodland (its constants, FOLLOW_*, are reused; these only scale them to a pod at 40 m/s on a wide course)
@@ -71,7 +71,7 @@ const val POD_HURT_TOP = 0.90       // ...this share
 const val POD_GRAVITY = 20.0        // (m/s2) a little more than the world's: a pod's flight off a ramp is short and lively
 
 /** The pod's top speed by difficulty (m/s): ~122, ~137 and ~151 km/h, at a metre over the forest floor between the trunks. */
-fun raceTop(d: Difficulty) = when (d) { Difficulty.EASY -> 68.0; Difficulty.NORMAL -> 76.0; Difficulty.HARD -> 84.0 }   // 1.9.1: twice the old 34 / 38 / 42
+fun raceTop(d: Difficulty) = when (d) { Difficulty.EASY -> 37.4; Difficulty.NORMAL -> 41.8; Difficulty.HARD -> 46.2 }   // 1.9.1: 10 % over the old 34 / 38 / 42
 
 /**
  * The course in play (1.8.0: one of [Courses], chosen at random for each game, see [select]): its middle line sampled evenly (1600 samples,
