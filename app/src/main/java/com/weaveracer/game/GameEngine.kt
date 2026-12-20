@@ -917,7 +917,7 @@ class GameEngine(
     /** How far behind the orb the race camera is now (m): the renderer pushes the fog out by it (GameRenderer.racePush). */
     val cameraBack: Double get() = chaseBoom
     /** The eye is in the orb (the Woodland view): my own orb and its halo are not drawn then. */
-    val ownOrbHidden: Boolean get() = sim.mode.pod && chaseBoom < 1.0
+    val ownOrbHidden: Boolean get() = sim.mode.pod && chaseBoom < 1.2
     private val camTrees = ArrayList<Tree>(32)                        // the trunks near the boom, gathered once a frame
 
     /**
@@ -948,7 +948,7 @@ class GameEngine(
                 val dx = px - tree.x; val dz = pz - tree.z
                 if (dx * dx + dz * dz < need * need) { blocked = true; break }
             }
-            if (!blocked && World.pushOut(px, pz, podY, CAM_CLEAR + 0.5, r.inTube) != null) blocked = true
+            if (!blocked && World.pushOut(px, pz, podY, CAM_CLEAR, r.inTube) != null) blocked = true   // (1.9.4: CAM_CLEAR, not +0.5: a pod hugging a wall is itself ~1 m from it, so every point of the arm used to count as blocked)
             if (!blocked) {
                 // the line of the boom rises from the orb's eye height to the camera's: ground over it (a crest behind) ends it too
                 val line = podY + 1.0 + (up - 1.0) * (t / back)
@@ -957,7 +957,7 @@ class GameEngine(
             if (blocked) { free = t - CHASE_STEP; break }
             t += CHASE_STEP
         }
-        return free.coerceAtLeast(min(CHASE_MIN_BACK, back))
+        return free.coerceAtLeast(0.0)   // (1.9.4: it may come all the way in, into the orb (not drawn then, see ownOrbHidden): an arm forced out to 1.8 m put the eye through a wall the pod was hugging)
     }
 
     /** The last resort when even the shortest arm ends in a trunk: the eye is pushed out of the bark's circle (plus CAM_CLEAR) of the trunks [camTrees] holds. */
@@ -1010,7 +1010,14 @@ class GameEngine(
         // the arm comes in at once (the eye is never in a trunk or rock) and goes out again over about half a second
         if (!boomSet || arm < chaseBoom) { chaseBoom = arm; boomSet = true } else chaseBoom += (arm - chaseBoom) * min(1.0, raw * 2.5)
         c.ex = s.x + sin(vh) * chaseBoom; c.ez = s.z + cos(vh) * chaseBoom
-        if (chaseBoom <= min(CHASE_MIN_BACK, view.back) + 1e-6) eyeOutOfBoomTrees(c)
+        // The eye is never in rock or beyond a wall (1.9.4): if the arm still ends inside one (the sweep looks at points every CHASE_STEP, the view may
+        // swing as the pod slides along the wall), it is shortened until the eye is free. The pod itself is always at least its radius from a wall.
+        var guard = 0
+        while (chaseBoom > 0.0 && guard++ < 8 && World.pushOut(c.ex, c.ez, podY, CAM_CLEAR, r.inTube) != null) {
+            chaseBoom = if (chaseBoom < 0.1) 0.0 else chaseBoom * 0.5
+            c.ex = s.x + sin(vh) * chaseBoom; c.ez = s.z + cos(vh) * chaseBoom
+        }
+        if (chaseBoom <= CHASE_MIN_BACK + 1e-6) eyeOutOfBoomTrees(c)
         var cap = podY + up
         for (tree in s.trees) {
             val dx = c.ex - tree.x; val dz = c.ez - tree.z

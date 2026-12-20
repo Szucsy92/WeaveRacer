@@ -76,7 +76,7 @@ const val POD_GRAVITY = 20.0        // (m/s2) a little more than the world's: a 
  * The fog is pushed out by the camera's real distance plus a little more in every view (GameRenderer.racePush), so it is further than Woodland's in all.
  */
 enum class CameraView(val back: Double, val up: Double, val look: Double) {
-    WOODLAND(0.0, 1.6, 1.6), NEAR(2.6, 2.7, 0.6), CHASE(6.5, 5.5, 1.0)   // (1.9.3: Close and Far sit higher, so the view reaches over the orb and what is before it; the eye looks down more to keep the orb in the picture)
+    WOODLAND(0.0, 1.6, 1.6), NEAR(3.2, 3.8, 0.0), CHASE(6.5, 5.5, 1.0)   // (1.9.3: Close and Far sit higher, so the view reaches over the orb and what is before it; the eye looks down more to keep the orb in the picture)
 }
 
 /** The pod's top speed by difficulty (m/s): ~122, ~137 and ~151 km/h, at a metre over the forest floor between the trunks. */
