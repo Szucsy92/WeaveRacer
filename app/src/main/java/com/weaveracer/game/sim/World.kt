@@ -68,6 +68,8 @@ const val CANYON_H = 17.0
  */
 const val RIDE_TREES = 0.20
 const val GLADE_MIN = 0.12
+/** 1.8.0: the world's own (random) ramps keep this far (m) off the course's middle line in the course race: the jumps on the course are laid out by hand (Tracks.kt). */
+const val COURSE_RAMP_FREE = 62.0
 
 enum class Feature { OPEN, LAKE, RIDGE, CANYON }
 
@@ -132,8 +134,13 @@ class Hill(val x: Double, val z: Double, val dx: Double, val dz: Double, val hal
  * A ridge: a hill with a tunnel through it, and whether a waterfall comes down its flank ([fallSide]: which one, -1/+1; [fallU]: where
  * along it, m from its middle).
  */
-class Ridge(val x: Double, val z: Double, val dx: Double, val dz: Double, val falls: Boolean, val fallSide: Int = 1, val fallU: Double = 0.0) {
-    val hill = Hill(x, z, dx, dz, RIDGE_LEN / 2, RIDGE_CUT, RIDGE_HALF, RIDGE_H, TUNNEL_HALF, TUNNEL_H, 20.0)
+class Ridge(
+    val x: Double, val z: Double, val dx: Double, val dz: Double, val falls: Boolean, val fallSide: Int = 1, val fallU: Double = 0.0,
+    // (1.8.0: the tunnels of the courses, see Tracks.kt, have measures of their own: shorter, wider, higher)
+    half: Double = RIDGE_LEN / 2, cut: Double = RIDGE_CUT, wide: Double = RIDGE_HALF, high: Double = RIDGE_H,
+    way: Double = TUNNEL_HALF, arch: Double = TUNNEL_H, lane: Double = 20.0,
+) {
+    val hill = Hill(x, z, dx, dz, half, cut, wide, high, way, arch, lane)
 }
 
 /** A canyon: its middle, its direction (unit), the phase of its winding, and the places (m along it, the side) of its waterfalls. */
@@ -141,6 +148,9 @@ class Canyon(val x: Double, val z: Double, val dx: Double, val dz: Double, val p
     /** How far the floor's middle is off the straight line at [u] m along (-L/2..L/2): a slow S. */
     fun offset(u: Double) = 16.0 * sin(u / CANYON_LEN * 2 * PI + phase) * (1 - (2 * u / CANYON_LEN).pow(4))
 }
+
+/** A course tunnel's hill, and the lane in front of it, lie within this distance (m) of its middle. */
+const val COURSE_TUNNEL_BOX = 84.0
 
 /** What one world cell holds. */
 class WorldCell(val feature: Feature, val ramps: List<Ramp>, val lake: Lake?, val ridge: Ridge?, val canyon: Canyon?)
@@ -155,8 +165,18 @@ object World {
     fun cell(gx: Int, gz: Int): WorldCell = cells.getOrPut(key(gx, gz)) { make(gx, gz) }
     fun cellAt(x: Double, z: Double) = cell(floor(x / WORLD_CELL).toInt(), floor(z / WORLD_CELL).toInt())
 
-    /** The course race keeps the world's features off its start stretch; the free ride does not: switching forgets the made cells. */
-    fun useCourse(on: Boolean) { if (on != courseMode) { courseMode = on; cells.clear() } }
+    /** Counts the times the world was made again (the course race's course changed): the renderer's lists of what is near are stale when it moves. */
+    @Volatile var version = 0; private set
+    private var courseId = -1
+
+    /**
+     * The course race keeps the world's features off its start stretch and its whole course, and has the course's own jump ramps and tunnels; the
+     * free ride does not: switching forgets the made cells (1.8.0: so does a change of the course, see [RaceTrack.select]: call that first).
+     */
+    fun useCourse(on: Boolean) {
+        val id = RaceTrack.id
+        if (on != courseMode || (on && id != courseId)) { courseMode = on; courseId = if (on) id else -1; cells.clear(); version++ }
+    }
 
     /** The course race keeps the start stretch open (the grid); everywhere else the course is the open world, with its water, rock and ramps. */
     private fun onCourse(x: Double, z: Double, reach: Double) = courseMode && RaceTrack.nearStart(x, z, reach + 30)
@@ -222,6 +242,7 @@ object World {
             if (nearFeature) continue
             if (ramps.any { hypot(it.x - rx, it.z - rz) < 45 }) continue
             if (onCourse(mx, mz, 30.0)) continue
+            if (courseMode && RaceTrack.nearCourse(mx, mz, COURSE_RAMP_FREE)) continue   // (1.8.0: the jumps on the course are the course's own)
             // whole ramp (and its run-up) inside the cell: only its own cell ever shapes the ground
             if (rx - x0 < 28 || x0 + WORLD_CELL - rx < 28 || rz - z0 < 28 || z0 + WORLD_CELL - rz < 28) continue
             ramps += r
@@ -260,19 +281,43 @@ object World {
         var g = bumps + hillHeight(x, z)
         val c = cellAt(x, z)
         for (r in c.ramps) g += rampRise(r, x, z)
-        if (courseMode) g += CourseRelief.rise(x, z)   // (1.7.4: the course's own hills and gorges; also in GLSL, Shaders.GROUND_FN)
+        if (courseMode) {
+            g += CourseRelief.rise(x, z)   // (1.7.4: the course's own hills and gorges; also in GLSL, Shaders.GROUND_FN)
+            val cr = RaceTrack.ramps       // (1.8.0: and its jump ramps: the same formula as the others, in the same uniforms for the GPU)
+            for (k in cr.indices) g += rampRise(cr[k], x, z)
+        }
         c.lake?.let { g = lakeBasin(it, x, z, g) }
         return g
     }
 
     /** The ramps within [reach] m of (x, z), the nearest first, at most [max] (for the ground shader). */
-    fun rampsNear(x: Double, z: Double, reach: Double, max: Int): List<Ramp> = around(x, z).flatMap { it.ramps }
-        .filter { hypot(it.x - x, it.z - z) < reach }.sortedBy { hypot(it.x - x, it.z - z) }.take(max)
+    fun rampsNear(x: Double, z: Double, reach: Double, max: Int): List<Ramp> {
+        val all = ArrayList<Ramp>()
+        for (c in around(x, z)) all += c.ramps
+        if (courseMode) all += RaceTrack.ramps
+        return all.filter { hypot(it.x - x, it.z - z) < reach }.sortedBy { hypot(it.x - x, it.z - z) }.take(max)
+    }
 
     fun lakesNear(x: Double, z: Double, reach: Double, max: Int): List<Lake> = around(x, z).mapNotNull { it.lake }
         .filter { hypot(it.x - x, it.z - z) < reach + it.r }.sortedBy { hypot(it.x - x, it.z - z) }.take(max)
 
-    fun ridgesNear(x: Double, z: Double, reach: Double): List<Ridge> = around(x, z).mapNotNull { it.ridge }.filter { hypot(it.x - x, it.z - z) < reach + RIDGE_LEN }
+    fun ridgesNear(x: Double, z: Double, reach: Double): List<Ridge> {
+        val out = around(x, z).mapNotNull { it.ridge }.filter { hypot(it.x - x, it.z - z) < reach + RIDGE_LEN }
+        if (!courseMode) return out
+        return out + RaceTrack.tunnels.filter { hypot(it.x - x, it.z - z) < reach + COURSE_TUNNEL_REACH }
+    }
+
+    /** The course's tunnel whose hill (and the lane in front of its mouths) holds (x, z), or null (the course race only). */
+    fun courseTunnelAt(x: Double, z: Double): Ridge? {
+        if (!courseMode) return null
+        val ts = RaceTrack.tunnels
+        for (k in ts.indices) {
+            val r = ts[k]
+            val dx = x - r.x; val dz = z - r.z
+            if (dx * dx + dz * dz < COURSE_TUNNEL_BOX * COURSE_TUNNEL_BOX) return r
+        }
+        return null
+    }
     fun canyonsNear(x: Double, z: Double, reach: Double): List<Canyon> = around(x, z).mapNotNull { it.canyon }.filter { hypot(it.x - x, it.z - z) < reach + CANYON_LEN }
 
     /** The 3 x 3 cells round (x, z). */
@@ -335,10 +380,10 @@ object World {
 
     /** How deep (0..1) the point is in a ridge's tunnel: 1 in its middle part, easing to 0 at its mouths (for the light). */
     fun inTunnel(x: Double, z: Double): Double {
-        val r = cellAt(x, z).ridge ?: return 0.0
+        val r = cellAt(x, z).ridge ?: courseTunnelAt(x, z) ?: return 0.0
         val (u, l) = ridgeLocal(r, x, z)
-        if (abs(l) > TUNNEL_HALF || abs(u) > RIDGE_LEN / 2) return 0.0
-        return ((RIDGE_LEN / 2 - abs(u)) / 9.0).coerceIn(0.0, 1.0)
+        if (abs(l) > r.hill.way || abs(u) > r.hill.half) return 0.0
+        return ((r.hill.half - abs(u)) / 9.0).coerceIn(0.0, 1.0)
     }
 
     /** Whether (x, z), at height [y], is in a waterfall's curtain (over a ridge's first mouth, or at the foot of a canyon's fall). */
@@ -377,7 +422,7 @@ object World {
      */
     fun pushOut(x: Double, z: Double, y: Double, rad: Double, inTube: Boolean): Pair<Double, Double>? {
         val c = cellAt(x, z)
-        c.ridge?.let { r -> hillPush(r.hill, x, z, y, rad)?.let { return it } }
+        (c.ridge ?: courseTunnelAt(x, z))?.let { r -> hillPush(r.hill, x, z, y, rad)?.let { return it } }
         c.canyon?.let { cy ->
             val (u, l) = canyonLocal(cy, x, z)
             if (abs(u) < CANYON_LEN / 2 + rad) {
@@ -457,15 +502,19 @@ object World {
             if (hypot(x - k.x, z - k.z) < k.r + 3) return false
             for (h in k.hills) if (h.clears(h.along(x, z), h.across(x, z))) return false
         }
-        c.ridge?.let { r -> val h = r.hill; if (h.clears(h.along(x, z), h.across(x, z))) return false }
+        (c.ridge ?: courseTunnelAt(x, z))?.let { r -> val h = r.hill; if (h.clears(h.along(x, z), h.across(x, z))) return false }
         c.canyon?.let { cy -> val (u, l) = canyonLocal(cy, x, z); if (abs(u) < CANYON_LEN / 2 + 16 && abs(l) < CANYON_HALF + CANYON_WALL + 3) return false }
-        for (r in c.ramps) {
-            val px = x - r.x; val pz = z - r.z
-            val u = px * r.dx + pz * r.dz; val l = abs(px * r.dz - pz * r.dx)
-            if (u > -28 && u < RAMP_LEN + 30 && l < RAMP_HALF + 4) return false
-        }
+        for (r in c.ramps) if (inFrontOfRamp(r, x, z)) return false
+        if (courseMode) { val cr = RaceTrack.ramps; for (k in cr.indices) if (inFrontOfRamp(cr[k], x, z)) return false }
         if (!courseMode && hash(floor(x / CELL).toInt(), floor(z / CELL).toInt(), 4411) > forestShare(x, z)) return false
         return true
+    }
+
+    /** Whether (x, z) is on a ramp, its run-up or its landing: no tree stands there. */
+    private fun inFrontOfRamp(r: Ramp, x: Double, z: Double): Boolean {
+        val px = x - r.x; val pz = z - r.z
+        val u = px * r.dx + pz * r.dz; val l = abs(px * r.dz - pz * r.dx)
+        return u > -28 && u < RAMP_LEN + 30 && l < RAMP_HALF + 4
     }
 
     /**

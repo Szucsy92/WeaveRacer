@@ -72,60 +72,82 @@ const val POD_GRAVITY = 20.0        // (m/s2) a little more than the world's: a 
 fun raceTop(d: Difficulty) = when (d) { Difficulty.EASY -> 34.0; Difficulty.NORMAL -> 38.0; Difficulty.HARD -> 42.0 }
 
 /**
- * The course: a closed curve r(t) round the origin with three slow waves on its radius, sampled every ~1.1 m. Positions along it are
- * kept as arc length (m from the start line); [nearest] finds the nearest sample, near a hint first (the pod's last one), else by a
- * coarse grid. Everything is built once.
+ * The course: a closed curve r(t) round the origin (the waves of its radius are the course's own, see [Tracks]), sampled every ~1.1 m. Positions along
+ * it are kept as arc length (m from the start line); [nearest] finds the nearest sample, near a hint first (the pod's last one), else by a
+ * coarse grid. A course is built once ([TrackData]); 1.8.0: there are four, [select] changes the one in use (the race picks one at random each
+ * time, the number goes out with a race with friends) and everything below reads the one in use.
  */
-object RaceTrack {
-    private const val N = 1600
-    private const val R0 = 255.0
-    const val GRID = 24.0
-    val xs = DoubleArray(N); val zs = DoubleArray(N); val along = DoubleArray(N + 1)
+class TrackData(val id: Int) {
+    private val n = RaceTrack.size
+    val def: TrackDef = Tracks.of(id)
+    val xs = DoubleArray(n); val zs = DoubleArray(n); val along = DoubleArray(n + 1)
     /** The unit direction of travel at each sample. */
-    val dxs = DoubleArray(N); val dzs = DoubleArray(N)
+    val dxs = DoubleArray(n); val dzs = DoubleArray(n)
     val length: Double
     private val grid = HashMap<Long, IntArray>()
-
-    private fun radius(t: Double) = R0 * (1 + 0.20 * sin(2 * t + 0.6) + 0.09 * sin(3 * t + 2.1) + 0.05 * sin(5 * t + 4.0))
+    /** The jump ramps of the course (World puts them in the ground in the course race) and its tunnels (hills with a way through them: the course runs through). */
+    val ramps: List<Ramp>
+    val tunnels: List<Ridge>
 
     init {
-        for (i in 0 until N) {
-            val t = 2 * PI * i / N
-            val r = radius(t)
+        for (i in 0 until n) {
+            val t = 2 * PI * i / n
+            val r = def.radius(t)
             xs[i] = r * cos(t); zs[i] = r * sin(t)
         }
         var acc = 0.0
-        for (i in 0 until N) {
+        for (i in 0 until n) {
             along[i] = acc
-            val j = (i + 1) % N
+            val j = (i + 1) % n
             acc += hypot(xs[j] - xs[i], zs[j] - zs[i])
         }
-        along[N] = acc
+        along[n] = acc
         length = acc
-        for (i in 0 until N) {
-            val a = (i + N - 1) % N; val b = (i + 1) % N
+        for (i in 0 until n) {
+            val a = (i + n - 1) % n; val b = (i + 1) % n
             val dx = xs[b] - xs[a]; val dz = zs[b] - zs[a]; val l = hypot(dx, dz)
             dxs[i] = dx / l; dzs[i] = dz / l
         }
         val cells = HashMap<Long, MutableList<Int>>()
-        for (i in 0 until N) {
-            val gx = floor(xs[i] / GRID).toInt(); val gz = floor(zs[i] / GRID).toInt()
+        for (i in 0 until n) {
+            val gx = floor(xs[i] / RaceTrack.GRID).toInt(); val gz = floor(zs[i] / RaceTrack.GRID).toInt()
             cells.getOrPut(key(gx, gz)) { ArrayList() }.add(i)
         }
         for ((k, v) in cells) grid[k] = v.toIntArray()
+        // the jump ramps: their feet across the course, rising the way of travel
+        val rl = ArrayList<Ramp>()
+        for (row in def.ramps) {
+            val i = indexAt(row.at)
+            for (lat in row.lats) rl += Ramp(xs[i] - dzs[i] * lat, zs[i] + dxs[i] * lat, dxs[i], dzs[i])
+        }
+        ramps = rl
+        // the tunnels: a straight way laid on the course (the chord between its two ends), the course's middle line within a few metres of it all along
+        val tl = ArrayList<Ridge>()
+        for (s in def.tunnels) {
+            val i0 = indexAt(s - COURSE_TUNNEL_REACH); val i1 = indexAt(s + COURSE_TUNNEL_REACH)
+            var dx = xs[i1] - xs[i0]; var dz = zs[i1] - zs[i0]
+            val l = hypot(dx, dz); dx /= l; dz /= l
+            tl += Ridge(
+                (xs[i0] + xs[i1]) / 2, (zs[i0] + zs[i1]) / 2, dx, dz, false,
+                half = COURSE_TUNNEL_HALF, cut = COURSE_TUNNEL_CUT, wide = COURSE_TUNNEL_WIDE, high = COURSE_TUNNEL_HIGH,
+                way = COURSE_TUNNEL_WAY, arch = COURSE_TUNNEL_ARCH, lane = COURSE_TUNNEL_LANE,
+            )
+        }
+        tunnels = tl
     }
 
     private fun key(gx: Int, gz: Int) = (gx.toLong() shl 32) xor (gz.toLong() and 0xffffffffL)
-    val size get() = N
+
+    /** The boost pads: their middles, as arc lengths along the course. */
+    val pads: DoubleArray get() = def.pads
 
     /** The samples of the start stretch: from 90 m before the line to 60 m after it (the grid stands there). */
     private val startSamples: IntArray by lazy {
         val a = indexAt(length - 90.0); val b = indexAt(60.0)
-        val n = ((b - a) % N + N) % N
-        IntArray(n + 1) { (a + it) % N }
+        val m = ((b - a) % n + n) % n
+        IntArray(m + 1) { (a + it) % n }
     }
 
-    /** Whether (x, z) is within [reach] m of the start stretch: the world keeps its features, and the forest its trees, off it. */
     fun nearStart(x: Double, z: Double, reach: Double): Boolean {
         if (hypot(x - xs[0], z - zs[0]) > reach + 150.0) return false
         val r2 = reach * reach
@@ -133,95 +155,142 @@ object RaceTrack {
         return false
     }
 
-    /**
-     * Whether (x, z) is within [reach] m of the course's middle line ANYWHERE along it (1.7.3; [nearStart] is only the start stretch): the
-     * world keeps its rock and water (ridges, canyons, lakes) off the whole course, so nothing it leads into stops the pod.
-     */
     fun nearCourse(x: Double, z: Double, reach: Double): Boolean {
-        val gx = floor(x / GRID).toInt(); val gz = floor(z / GRID).toInt()
-        val n = ceil(reach / GRID).toInt()
+        val gx = floor(x / RaceTrack.GRID).toInt(); val gz = floor(z / RaceTrack.GRID).toInt()
+        val m = ceil(reach / RaceTrack.GRID).toInt()
         val r2 = reach * reach
-        for (i in -n..n) for (j in -n..n) {
+        for (i in -m..m) for (j in -m..m) {
             val list = grid[key(gx + i, gz + j)] ?: continue
             for (k in list) { val dx = xs[k] - x; val dz = zs[k] - z; if (dx * dx + dz * dz < r2) return true }
         }
         return false
     }
 
-    /** The heading (the game's convention: 0 looks down -z, it grows turning left) of the way along the course at sample [i]. */
-    fun headingAt(i: Int) = atan2(-dxs[i], -dzs[i])
-
-    /** The nearest sample to (x, z), searched from [hint] (+-60 samples) when it is given, else over the grid round the point. */
-    fun nearest(x: Double, z: Double, hint: Int = -1): Int {
+    fun nearest(x: Double, z: Double, hint: Int): Int {
         var best = -1; var bd = Double.MAX_VALUE
         if (hint >= 0) {
             for (k in -60..60) {
-                val i = ((hint + k) % N + N) % N
+                val i = ((hint + k) % n + n) % n
                 val d = (xs[i] - x) * (xs[i] - x) + (zs[i] - z) * (zs[i] - z)
                 if (d < bd) { bd = d; best = i }
             }
             if (bd < 40.0 * 40.0) return best
         }
-        val gx = floor(x / GRID).toInt(); val gz = floor(z / GRID).toInt()
+        val gx = floor(x / RaceTrack.GRID).toInt(); val gz = floor(z / RaceTrack.GRID).toInt()
         for (r in 0..40) {
             for (i in -r..r) for (j in -r..r) {
                 if (max(abs(i), abs(j)) != r) continue
                 val list = grid[key(gx + i, gz + j)] ?: continue
-                for (n in list) {
-                    val d = (xs[n] - x) * (xs[n] - x) + (zs[n] - z) * (zs[n] - z)
-                    if (d < bd) { bd = d; best = n }
+                for (k in list) {
+                    val d = (xs[k] - x) * (xs[k] - x) + (zs[k] - z) * (zs[k] - z)
+                    if (d < bd) { bd = d; best = k }
                 }
             }
-            if (best >= 0 && sqrt(bd) < (r - 1) * GRID) break
+            if (best >= 0 && sqrt(bd) < (r - 1) * RaceTrack.GRID) break
         }
         return if (best >= 0) best else 0
     }
 
-    /** How far (x, z) is from the course's middle line (m), for anything within [reach] of it; farther points give [reach] or more. */
-    fun distance(x: Double, z: Double, reach: Double = 30.0): Double {
-        val gx = floor(x / GRID).toInt(); val gz = floor(z / GRID).toInt()
-        val r = (reach / GRID).toInt() + 1
+    fun distance(x: Double, z: Double, reach: Double): Double {
+        val gx = floor(x / RaceTrack.GRID).toInt(); val gz = floor(z / RaceTrack.GRID).toInt()
+        val r = (reach / RaceTrack.GRID).toInt() + 1
         var bd = Double.MAX_VALUE
         for (i in -r..r) for (j in -r..r) {
             val list = grid[key(gx + i, gz + j)] ?: continue
-            for (n in list) {
-                val d = (xs[n] - x) * (xs[n] - x) + (zs[n] - z) * (zs[n] - z)
+            for (k in list) {
+                val d = (xs[k] - x) * (xs[k] - x) + (zs[k] - z) * (zs[k] - z)
                 if (d < bd) bd = d
             }
         }
         return if (bd == Double.MAX_VALUE) reach + 1 else sqrt(bd)
     }
 
-    /** Signed sideways offset of (x, z) from the middle line at sample [i]: > 0 to the right of the way of travel. */
-    fun lateral(x: Double, z: Double, i: Int): Double {
-        // right of the direction (dx, dz) is (-dz, dx) in this world (x right, z towards the viewer at heading 0)
-        return (x - xs[i]) * -dzs[i] + (z - zs[i]) * dxs[i]
-    }
-
-    /** The sample at arc length [s] (m, wrapped round the course). */
     fun indexAt(s: Double): Int {
         val w = ((s % length) + length) % length
-        var lo = 0; var hi = N - 1
+        var lo = 0; var hi = n - 1
         while (lo < hi) { val m = (lo + hi + 1) / 2; if (along[m] <= w) lo = m else hi = m - 1 }
         return lo
     }
 
-    /** The boost pads: their middles, as arc lengths along the course. */
-    val pads: DoubleArray by lazy { doubleArrayOf(0.17, 0.43, 0.69, 0.88).map { it * length }.toDoubleArray() }
-
-    /** The tightest radius of the middle line (m), over a few samples (the course's hardest corner). */
     fun tightestRadius(): Double {
         var least = Double.MAX_VALUE
         val step = 6
-        for (i in 0 until N) {
-            val a = (i + N - step) % N; val b = (i + step) % N
+        for (i in 0 until n) {
+            val a = (i + n - step) % n; val b = (i + step) % n
             val h1 = atan2(dxs[a], dzs[a]); val h2 = atan2(dxs[b], dzs[b])
             var d = h2 - h1; while (d > PI) d -= 2 * PI; while (d < -PI) d += 2 * PI
-            val arc = along[(i + step) % N].let { if ((i + step) >= N) it + length else it } - along[a].let { if (i - step < 0) it - length else it }
+            val arc = along[(i + step) % n].let { if ((i + step) >= n) it + length else it } - along[a].let { if (i - step < 0) it - length else it }
             if (abs(d) > 1e-6) least = min(least, arc / abs(d))
         }
         return least
     }
+}
+
+/**
+ * The course in use (1.8.0: one of four, see [Tracks]; [select] changes it). The accessors below read the one in use: a course is a [TrackData]
+ * made once and swapped in whole, so a thread reading while another selects sees one course or the other, never a mixture within one call.
+ */
+object RaceTrack {
+    const val size = 1600
+    const val GRID = 24.0
+    @Volatile private var cur = TrackData(0)
+    private val made = HashMap<Int, TrackData>().also { it[0] = cur }
+
+    /** The number of the course in use. */
+    val id: Int get() = cur.id
+    val def: TrackDef get() = cur.def
+    val name: String get() = cur.def.name
+
+    /** Puts the course numbered [i] in use (made the first time). Returns whether it changed. */
+    @Synchronized fun select(i: Int): Boolean {
+        val k = Tracks.norm(i)
+        if (k == cur.id) return false
+        cur = made.getOrPut(k) { TrackData(k) }
+        return true
+    }
+
+    val xs: DoubleArray get() = cur.xs
+    val zs: DoubleArray get() = cur.zs
+    val along: DoubleArray get() = cur.along
+    val dxs: DoubleArray get() = cur.dxs
+    val dzs: DoubleArray get() = cur.dzs
+    val length: Double get() = cur.length
+    val ramps: List<Ramp> get() = cur.ramps
+    val tunnels: List<Ridge> get() = cur.tunnels
+
+    /** The boost pads: their middles, as arc lengths along the course. */
+    val pads: DoubleArray get() = cur.pads
+
+    /** Whether (x, z) is within [reach] m of the start stretch: the world keeps its features, and the forest its trees, off it. */
+    fun nearStart(x: Double, z: Double, reach: Double) = cur.nearStart(x, z, reach)
+
+    /**
+     * Whether (x, z) is within [reach] m of the course's middle line ANYWHERE along it (1.7.3; [nearStart] is only the start stretch): the
+     * world keeps its rock and water (ridges, canyons, lakes) off the whole course, so nothing it leads into stops the pod.
+     */
+    fun nearCourse(x: Double, z: Double, reach: Double) = cur.nearCourse(x, z, reach)
+
+    /** The heading (the game's convention: 0 looks down -z, it grows turning left) of the way along the course at sample [i]. */
+    fun headingAt(i: Int): Double { val c = cur; return atan2(-c.dxs[i], -c.dzs[i]) }
+
+    /** The nearest sample to (x, z), searched from [hint] (+-60 samples) when it is given, else over the grid round the point. */
+    fun nearest(x: Double, z: Double, hint: Int = -1) = cur.nearest(x, z, hint)
+
+    /** How far (x, z) is from the course's middle line (m), for anything within [reach] of it; farther points give [reach] or more. */
+    fun distance(x: Double, z: Double, reach: Double = 30.0) = cur.distance(x, z, reach)
+
+    /** Signed sideways offset of (x, z) from the middle line at sample [i]: > 0 to the right of the way of travel. */
+    fun lateral(x: Double, z: Double, i: Int): Double {
+        // right of the direction (dx, dz) is (-dz, dx) in this world (x right, z towards the viewer at heading 0)
+        val c = cur
+        return (x - c.xs[i]) * -c.dzs[i] + (z - c.zs[i]) * c.dxs[i]
+    }
+
+    /** The sample at arc length [s] (m, wrapped round the course). */
+    fun indexAt(s: Double) = cur.indexAt(s)
+
+    /** The tightest radius of the middle line (m), over a few samples (the course's hardest corner). */
+    fun tightestRadius() = cur.tightestRadius()
 }
 
 /** The state of one pod's race (the player's in [Simulation.race], a rival's in its own). */
@@ -440,6 +509,7 @@ fun rideSpot(slot: Int): Triple<Double, Double, Double> = Triple(if (slot % 2 ==
  */
 fun placeOnGrid(s: Simulation) {
     val ride = s.mode == GameMode.RIDE
+    RaceTrack.select(s.trackId)   // (1.8.0: the course of this race)
     World.useCourse(!ride)   // (the course race keeps the world's rock and water off its whole course, 1.7.3)
     val spot = { slot: Int -> if (ride) rideSpot(slot) else gridSpot(slot) }
     val (x, z, h) = spot(s.raceSlot)

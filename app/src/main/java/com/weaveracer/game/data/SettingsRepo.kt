@@ -31,6 +31,8 @@ private fun fxIn(v: Float?): Float = min(v ?: FX_NEUTRAL, FX_MAX)
 
 /** The built-in occurrence of the day gates, in percent (like every other rate: 100 = as designed). */
 const val DEFAULT_DAY_GATES = 100f
+/** The forest's density as it comes (1.8.0): 21 % of the forest as built; the developer slider goes from 0 to 100. */
+const val DEFAULT_TREES = 21f
 
 /**
  * Developer tab: how often each thing occurs, in percent of the built-in rate (100 = as designed, 0 = never), and the Follow orb's colour
@@ -46,7 +48,7 @@ data class DevTuning(
     val blackHoles: Float = 100f,
     val secrets: Float = 100f,
     /** Tree occurrence as a share of the forest as built (100 = as it is, 0 = no trees). */
-    val trees: Float = 100f,
+    val trees: Float = DEFAULT_TREES,
     val followColour: Float = 0f,
 )
 
@@ -143,7 +145,7 @@ class SettingsRepo(private val context: Context) {
                 freezer = p[devKey("freezer")] ?: 100f, ghost = p[devKey("ghost")] ?: 100f,
                 shockwave = p[devKey("shockwave")] ?: 100f, boost = p[devKey("boost")] ?: 100f, dayGates = p[devKey("daygates")] ?: DEFAULT_DAY_GATES, surviveGates = p[devKey("survivegates")] ?: 100f,
                 blackHoles = p[devKey("blackholes")] ?: 100f, secrets = p[devKey("secrets")] ?: 100f,
-                trees = (p[devKey("trees")] ?: 100f).coerceIn(0f, 100f),
+                trees = (p[devKey("trees")] ?: DEFAULT_TREES).coerceIn(0f, 100f),
                 followColour = (p[devKey("followcolour")] ?: 0f).coerceIn(0f, 100f),
             ),
             best = p[K.best] ?: 0,

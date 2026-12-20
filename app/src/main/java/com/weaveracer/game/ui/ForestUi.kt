@@ -81,6 +81,7 @@ import com.weaveracer.game.GameEngine
 import com.weaveracer.game.UiState
 import com.weaveracer.game.RaceHud
 import com.weaveracer.game.data.DEFAULT_DAY_GATES
+import com.weaveracer.game.data.DEFAULT_TREES
 import com.weaveracer.game.data.Settings
 import com.weaveracer.game.gl.FX_MAX
 import com.weaveracer.game.gl.FX_MIN
@@ -821,7 +822,7 @@ private fun MultiContent(n: NetUi, net: RaceNet, difficulty: Difficulty, ride: B
                 Pill("Cancel", on = false) { net.cancel() }
             }
             else -> Pill("${if (ride) "Ride together" else "Challenge"}${if (picked.isNotEmpty()) " (${picked.size})" else ""}  ·  ${difficulty.name.lowercase().replaceFirstChar { it.uppercase() }}", on = true, enabled = picked.isNotEmpty()) {
-                net.challenge(n.friends.filter { it.code in picked }.map { it.code }, RaceRules(RACE_LAPS, difficulty.ordinal, if (ride) 0 else 1))
+                net.challenge(n.friends.filter { it.code in picked }.map { it.code }, RaceRules(RACE_LAPS, difficulty.ordinal, if (ride) 0 else 1, Tracks.random(-1)))
             }
         }
         (hint ?: n.message)?.let { Text(it, color = Color(0xFFEAFF40), fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp)) }
@@ -1075,6 +1076,9 @@ private fun RaceHudView(r: RaceHud) {
         }
         if (centre != null) Text(centre, color = if (r.finished) Color(0xFFEAFF40) else TextC, fontSize = if (r.finished) 30.sp else 64.sp, fontWeight = FontWeight.Light,
             modifier = Modifier.align(Alignment.Center), style = big)
+        // 1.8.0: the name of the course, under the countdown and the GO
+        if (!r.ride && (r.countdown > 0 || r.time in 0.0..2.5)) Text(RaceTrack.name.uppercase(), color = Muted, fontSize = 13.sp, letterSpacing = 3.sp,
+            modifier = Modifier.align(Alignment.Center).padding(top = 84.dp), style = small)
     }
 }
 
@@ -1194,7 +1198,8 @@ private fun DeveloperBlock(s: Settings, a: Actions) {
             Text(
                 "Reset to default", color = Muted, fontSize = 11.sp,
                 modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable {
-                    for (k in listOf("freezer", "ghost", "shockwave", "boost", "survivegates", "blackholes", "secrets", "trees")) a.setDev(k, 100f)
+                    for (k in listOf("freezer", "ghost", "shockwave", "boost", "survivegates", "blackholes", "secrets")) a.setDev(k, 100f)
+                    a.setDev("trees", DEFAULT_TREES)
                     a.setDev("daygates", DEFAULT_DAY_GATES)
                     a.setDev("followcolour", OrbColour.DEFAULT)
                 }.padding(horizontal = 8.dp, vertical = 6.dp),
@@ -1224,8 +1229,9 @@ private fun DevSlider(label: String, value: Float, max: Float = 300f, onChange: 
     var drag by remember { mutableStateOf<Float?>(null) }
     val v = (drag ?: value).coerceIn(0f, max)
     val third = 1f / 3f
-    fun toPos(x: Float) = if (x <= 100f) x / 100f * third else third + (x - 100f) / (max - 100f) * (1f - third)
-    fun toValue(p: Float) = if (p <= third) p / third * 100f else 100f + (p - third) / (1f - third) * (max - 100f)
+    // (1.8.0: up to 100 the slider is linear over its whole length, so the Trees slider reaches both 0 and 100)
+    fun toPos(x: Float) = if (max <= 100f) x / max else if (x <= 100f) x / 100f * third else third + (x - 100f) / (max - 100f) * (1f - third)
+    fun toValue(p: Float) = if (max <= 100f) p * max else if (p <= third) p / third * 100f else 100f + (p - third) / (1f - third) * (max - 100f)
     Row(Modifier.fillMaxWidth().height(38.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = TextC, fontSize = 11.sp, modifier = Modifier.width(96.dp))
         Slider(

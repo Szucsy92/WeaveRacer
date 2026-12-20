@@ -835,6 +835,12 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             GL.glUniform4fv(loc(groundProg, "uRamp[0]"), 16, rampU, 0)
             GL.glUniform4fv(loc(groundProg, "uLake[0]"), 4, lakeU, 0)
             GL.glUniform1f(loc(groundProg, "uCourseOn"), if (World.courseMode) 1f else 0f)   // the course's own hills and gorges (CourseRelief)
+            courseUniforms()
+            GL.glUniform4f(loc(groundProg, "uCrAmp"), crAmp[0], crAmp[1], crAmp[2], crAmp[3])
+            GL.glUniform4f(loc(groundProg, "uCrK"), crK[0], crK[1], crK[2], crK[3])
+            GL.glUniform4f(loc(groundProg, "uCrPh"), crPh[0], crPh[1], crPh[2], crPh[3])
+            GL.glUniform1f(loc(groundProg, "uCrR0"), crR0)
+            GL.glUniform4fv(loc(groundProg, "uCrF[0]"), CourseRelief.MAX_FEATURES, crF, 0)
             material(groundProg, Palette.ground, mode = 3, rough = .95f, maps = true, ns = .5f)
             bindMaps(floorTex, floorN, floorR)
             GL.glBindVertexArray(groundVao)
@@ -1902,7 +1908,30 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
     // ---- the open world: the ground's features, the rock, the water, the tubes (0.3.0) ----
     /** The ramps and lakes near the player for the ground shader (the same as World's: the ground there has the same shape). */
+    private var crDef: TrackDef? = null
+    private val crAmp = FloatArray(4); private val crK = FloatArray(4); private val crPh = FloatArray(4)
+    private var crR0 = 0f
+    private val crF = FloatArray(CourseRelief.MAX_FEATURES * 4)
+    private var worldVer = -1
+
+    /** The course in use for the ground shader (1.8.0: its radius waves and its hills and gorges; filled again when the course changes). */
+    private fun courseUniforms() {
+        val d = RaceTrack.def
+        if (d === crDef) return
+        crDef = d
+        crAmp.fill(0f); crK.fill(0f); crPh.fill(0f)
+        for ((i, h) in d.harm.withIndex()) { if (i >= 4) break; crAmp[i] = h.amp.toFloat(); crK[i] = h.k.toFloat(); crPh[i] = h.phase.toFloat() }
+        crR0 = d.r0.toFloat()
+        crF.fill(0f)
+        for (i in 0 until CourseRelief.MAX_FEATURES) crF[i * 4 + 3] = -1f
+        for ((i, f) in d.relief.withIndex()) {
+            if (i >= CourseRelief.MAX_FEATURES) break
+            crF[i * 4] = f.center.toFloat(); crF[i * 4 + 1] = f.halfLen.toFloat(); crF[i * 4 + 2] = f.height.toFloat(); crF[i * 4 + 3] = if (f.gorge) 1f else 0f
+        }
+    }
+
     private fun worldUniforms(s: Simulation) {
+        if (worldVer != World.version) { worldVer = World.version; featX = 1e9 }   // (1.8.0: another course: the ramps near are another list)
         if (!s.mode.pod) { if (featX < 1e8) { rampU.fill(0f); lakeU.fill(0f); featX = 1e9 }; return }
         if (hypot(s.x - featX, s.z - featZ) < 20.0) return
         featX = s.x; featZ = s.z

@@ -95,7 +95,7 @@ fun parseFriendRequest(s: String): Friend? {
 }
 
 /** The laps, the difficulty (0..2) and the course of a race. */
-data class RaceRules(val laps: Int, val difficulty: Int, val course: Int)
+data class RaceRules(val laps: Int, val difficulty: Int, val course: Int, val track: Int = 0)
 
 /** An invite: its id (also the race room's secret), the rules, and who sends it (name, device). */
 data class Invite(val id: String, val rules: RaceRules, val fromName: String, val fromDev: String, val fromColour: Int = 0)
@@ -103,7 +103,7 @@ data class Invite(val id: String, val rules: RaceRules, val fromName: String, va
 /** An orb colour from the network: 0 until [ORB_COLOURS], anything else (or nothing: an older phone) is [fallback]. */
 fun cleanColour(raw: String?, fallback: Int = 0): Int = raw?.toIntOrNull()?.takeIf { it in 0 until ORB_COLOURS } ?: fallback
 
-fun encodeInvite(v: Invite) = encodeKv(mapOf("id" to v.id, "laps" to "${v.rules.laps}", "diff" to "${v.rules.difficulty}", "course" to "${v.rules.course}", "name" to v.fromName, "dev" to v.fromDev, "col" to "${v.fromColour}"))
+fun encodeInvite(v: Invite) = encodeKv(mapOf("id" to v.id, "laps" to "${v.rules.laps}", "diff" to "${v.rules.difficulty}", "course" to "${v.rules.course}", "track" to "${v.rules.track}", "name" to v.fromName, "dev" to v.fromDev, "col" to "${v.fromColour}"))
 fun parseInvite(s: String): Invite? {
     val m = decodeKv(s) ?: return null
     val id = m["id"]?.takeIf { validCode(it) } ?: return null
@@ -111,7 +111,8 @@ fun parseInvite(s: String): Invite? {
     val diff = m["diff"]?.toIntOrNull()?.takeIf { it in 0..2 } ?: return null
     val course = m["course"]?.toIntOrNull()?.takeIf { it in 0..99 } ?: return null
     val dev = m["dev"]?.takeIf { validCode(it, 12) } ?: return null
-    return Invite(id, RaceRules(laps, diff, course), cleanName(m["name"] ?: ""), dev, cleanColour(m["col"]))
+    val track = m["track"]?.toIntOrNull()?.takeIf { it in 0..99 } ?: 0   // (an older phone sends none: the first course)
+    return Invite(id, RaceRules(laps, diff, course, track), cleanName(m["name"] ?: ""), dev, cleanColour(m["col"]))
 }
 
 /** An answer to an invite: its id, and yes or no (with the answerer's name and device). */
@@ -147,7 +148,7 @@ fun uniqueColours(entries: List<Entry>): List<Entry> {
  */
 data class Start(val id: String, val goAtHostMs: Long, val entries: List<Entry>, val rules: RaceRules)
 fun encodeStart(v: Start) = encodeKv(mapOf(
-    "id" to v.id, "go" to "${v.goAtHostMs}", "laps" to "${v.rules.laps}", "diff" to "${v.rules.difficulty}", "course" to "${v.rules.course}",
+    "id" to v.id, "go" to "${v.goAtHostMs}", "laps" to "${v.rules.laps}", "diff" to "${v.rules.difficulty}", "course" to "${v.rules.course}", "track" to "${v.rules.track}",
     "grid" to v.entries.joinToString(",") { "${it.dev}:${it.slot}:${URLEncoder.encode(it.name, "UTF-8")}:${it.colour}" }))
 fun parseStart(s: String): Start? {
     val m = decodeKv(s) ?: return null
@@ -163,7 +164,8 @@ fun parseStart(s: String): Start? {
         Entry(dev, cleanName(runCatching { URLDecoder.decode(p[2], "UTF-8") }.getOrDefault("")), slot, cleanColour(p.getOrNull(3), slot % ORB_COLOURS))
     }
     if (entries.isEmpty() || entries.size > 8 || entries.map { it.slot }.toSet().size != entries.size) return null
-    return Start(id, go, entries, RaceRules(laps, diff, course))
+    val track = m["track"]?.toIntOrNull()?.takeIf { it in 0..99 } ?: 0
+    return Start(id, go, entries, RaceRules(laps, diff, course, track))
 }
 
 // ───────── a pod's state: 48 bytes on the fast channel ─────────

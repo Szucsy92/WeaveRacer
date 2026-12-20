@@ -21,25 +21,30 @@ object Shaders {
 uniform vec4 uRamp[16];   // foot x, z, rise direction x, z (0, 0: none)
 uniform vec4 uLake[4];    // middle x, z, radius (0: none), water level
 uniform float uCourseOn;  // 1 in the course race: its own hills and gorges (sim/CourseRelief.kt: keep them the same)
-const float CR_T[${CourseRelief.COUNT}] = float[${CourseRelief.COUNT}](${glslList(CourseRelief.CENTER)});
-const float CR_L[${CourseRelief.COUNT}] = float[${CourseRelief.COUNT}](${glslList(CourseRelief.HALF_LEN)});
-const float CR_H[${CourseRelief.COUNT}] = float[${CourseRelief.COUNT}](${glslList(CourseRelief.HEIGHT)});
+uniform vec4 uCrAmp;      // the course's radius: r = R0 (1 + sum amp sin(k t + phase)), up to four waves (1.8.0: each course has its own)
+uniform vec4 uCrK;
+uniform vec4 uCrPh;
+uniform float uCrR0;
+uniform vec4 uCrF[${CourseRelief.MAX_FEATURES}];   // the features: angle of the middle, half length (m), height (m), kind (0 hill, 1 gorge, < 0 none)
 float courseRise(float x, float z) {
   float t = atan(z, x);
-  float r = ${CourseRelief.R0} * (1.0 + 0.20 * sin(2.0 * t + 0.6) + 0.09 * sin(3.0 * t + 2.1) + 0.05 * sin(5.0 * t + 4.0));
-  float rp = ${CourseRelief.R0} * (0.40 * cos(2.0 * t + 0.6) + 0.27 * cos(3.0 * t + 2.1) + 0.25 * cos(5.0 * t + 4.0));
+  vec4 arg = uCrK * t + uCrPh;
+  float r = uCrR0 * (1.0 + dot(uCrAmp, sin(arg)));
+  float rp = uCrR0 * dot(uCrAmp * uCrK, cos(arg));
   float q = sqrt(r * r + rp * rp);
   float al = abs((length(vec2(x, z)) - r) * r / q);
   if (al > ${CourseRelief.REACH}) return 0.0;
   float g = 0.0;
-  for (int k = 0; k < ${CourseRelief.COUNT}; k++) {
-    float dt = t - CR_T[k];
+  for (int k = 0; k < ${CourseRelief.MAX_FEATURES}; k++) {
+    vec4 f = uCrF[k];
+    if (f.w < 0.0) continue;
+    float dt = t - f.x;
     dt -= 6.28318530718 * floor((dt + 3.14159265359) / 6.28318530718);
     float a = abs(dt) * q;
-    float len = CR_L[k];
+    float len = f.y;
     if (a >= len) continue;
-    if (k % 2 == 0) g += CR_H[k] * (1.0 - smoothstep(${CourseRelief.HILL_CREST} * len, len, a)) * (1.0 - smoothstep(${CourseRelief.HILL_FLAT}, ${CourseRelief.HILL_WIDE}, al));
-    else g += CR_H[k] * (1.0 - smoothstep(${CourseRelief.GORGE_CREST} * len, len, a)) * smoothstep(${CourseRelief.BANK_FROM}, ${CourseRelief.BANK_TO}, al) * (1.0 - smoothstep(${CourseRelief.BANK_DOWN}, ${CourseRelief.BANK_END}, al));
+    if (f.w < 0.5) g += f.z * (1.0 - smoothstep(${CourseRelief.HILL_CREST} * len, len, a)) * (1.0 - smoothstep(${CourseRelief.HILL_FLAT}, ${CourseRelief.HILL_WIDE}, al));
+    else g += f.z * (1.0 - smoothstep(${CourseRelief.GORGE_CREST} * len, len, a)) * smoothstep(${CourseRelief.BANK_FROM}, ${CourseRelief.BANK_TO}, al) * (1.0 - smoothstep(${CourseRelief.BANK_DOWN}, ${CourseRelief.BANK_END}, al));
   }
   return g;
 }
