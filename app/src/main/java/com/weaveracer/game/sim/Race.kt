@@ -72,11 +72,11 @@ const val POD_GRAVITY = 20.0        // (m/s2) a little more than the world's: a 
 
 /**
  * The race camera (a setting, 1.9.2). [back] m behind the orb, [up] m over its ground, and the eye looks at [look] m over the ground ahead.
- * WOODLAND: the runner's own eye, in the orb (it is not drawn then). NEAR: the orb just ahead of the eye. CHASE: 1.2.0's camera.
+ * WOODLAND: the runner's own eye, in the orb (it is not drawn then). NEAR: the orb just ahead of the eye, from higher up. CHASE: the chase camera, higher than 1.2.0's (1.9.3).
  * The fog is pushed out by the camera's real distance plus a little more in every view (GameRenderer.racePush), so it is further than Woodland's in all.
  */
 enum class CameraView(val back: Double, val up: Double, val look: Double) {
-    WOODLAND(0.0, 1.6, 1.6), NEAR(2.6, 2.1, 1.2), CHASE(6.5, 3.3, 1.0)
+    WOODLAND(0.0, 1.6, 1.6), NEAR(2.6, 2.7, 0.6), CHASE(6.5, 5.5, 1.0)   // (1.9.3: Close and Far sit higher, so the view reaches over the orb and what is before it; the eye looks down more to keep the orb in the picture)
 }
 
 /** The pod's top speed by difficulty (m/s): ~122, ~137 and ~151 km/h, at a metre over the forest floor between the trunks. */
