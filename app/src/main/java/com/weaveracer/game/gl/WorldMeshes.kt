@@ -96,9 +96,9 @@ object WorldGeo {
         val b = B()
         val n = (br.len / (if (far) 6 else 2)).toInt()
         fun section(u: Double): List<Pair<Double, Double>> {
-            val h = br.rise(u); val lo = br.under(u); val rim = h + 0.7 * minOf(1.0, h / 2.0); val w = Bridge.HALF
+            val h = br.rise(u); val lo = br.under(u); val rim = h + 0.7 * minOf(1.0, h / 2.0); val w = br.half(u)
             val rough = 0.45 * kotlin.math.sin(u * 0.9) * kotlin.math.sin(u * 0.37 + 1.0)
-            return listOf(-w - 0.4 - rough to lo, -w to rim, -w + 0.5 to rim, -w + 0.5 to h, w - 0.5 to h, w - 0.5 to rim, w to rim, w + 0.4 + rough to lo)
+            return listOf(-w - 0.4 - rough to lo, -w to rim, -w + 0.5 to rim, -w + 0.5 to h, w - 0.5 to h, w - 0.5 to rim, w to rim, w + 0.4 + rough to lo).map { it.first to it.second + br.lean(u, it.first) }
         }
         for (k in 0 until 8) {
             val rows = (0..n).map { i ->
@@ -153,7 +153,11 @@ object WorldGeo {
                 b.quad(v[0], v[1], v[2], v[3])
             }
             if (!cut) sheet(1.0) { s, l -> h.top(s, l) }
-            if (inside && !cut) sheet(-1.0) { s, l -> h.ceiling(s, l) }
+            if (inside && !cut) {   // lit by its own slope, so the lumps and blocks of the rock show
+                val e = 0.3
+                val v = corners.map { val (s, l) = snap(it); at(s, l, h.ceiling(s, l), -1.0, (h.ceiling(s + e, l) - h.ceiling(s - e, l)) / (2 * e), (h.ceiling(s, l + e) - h.ceiling(s, l - e)) / (2 * e)) }
+                b.quad(v[0], v[1], v[2], v[3])
+            }
             // walls between the cave and the rock, cliffs at the two ends
             fun wall(sa: Double, la: Double, sb: Double, lb: Double, hi: (Double, Double) -> Double, ws: Double = 0.0, wl: Double = 0.0) {
                     val bands = if (far) 1 else 3

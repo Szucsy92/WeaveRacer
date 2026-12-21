@@ -70,10 +70,11 @@ class CaveHill(
     }
     fun sideCentre(s: Double): Double { val a = sin(PI * ((u(s) - 0.15) / 0.7)); return centre(s) - 22.0 * a * a }
     private fun inSide(s: Double, l: Double) = side && u(s) > 0.15 && u(s) < 0.85 && abs(l - sideCentre(s)) < 3.5 + 0.5 * sin(s * 0.37)
-    fun ceiling(s: Double, l: Double) = min(top(s, l) - roof, mouth - roof + 2.0 * hall(s) + 0.6 * sin(s * 0.21 + l * 0.4) + 0.3 * sin(s * 0.9 + l * 0.7) * sin(s * 0.5 - l * 1.1)) - hanging(s, l)
+    fun ceiling(s: Double, l: Double) = max(3.2, min(top(s, l) - roof, mouth - roof + 2.0 * hall(s) + 0.6 * sin(s * 0.21 + l * 0.4) + 0.3 * sin(s * 0.9 + l * 0.7) * sin(s * 0.5 - l * 1.1)) - hanging(s, l))
     private fun hanging(s: Double, l: Double): Double {
         val a = max(0.0, sin(s * 0.55) * sin(l * 0.7 + s * 0.13))
-        return 1.2 * a * a * a * ReliefPiece.smooth(5.0, 8.0, abs(l - centre(s)))
+        val slab = max(0.0, sin(s * 1.3 - l * 0.4) * sin(l * 1.6 + s * 0.6))   // small broken blocks
+        return (1.2 * a * a * a + 0.35 * slab) * ReliefPiece.smooth(5.0, 8.0, abs(l - centre(s)))
     }
     fun open(s: Double, l: Double) = holes.any { it.contains(s, l) }
 

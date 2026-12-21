@@ -810,7 +810,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             u3(p, "uSky", sky); u3(p, "uGroundC", groundC); u1(p, "uHemi", hemi)
             u3(p, "uMoonDir", moonDirV[0], moonDirV[1], moonDirV[2])
             CaveLight.update()
-            GL.glUniform3fv(loc(p, "uCaveC"), 1, CaveLight.bound, 0)
+            GL.glUniform4fv(loc(p, "uCaveC"), 1, CaveLight.bound, 0)
+            GL.glUniform1i(loc(p, "uCaveN"), CaveLight.count)
             GL.glUniform4fv(loc(p, "uWater[0]"), 4, lakeU, 0)
             GL.glUniform4fv(loc(p, "uCaveA[0]"), CaveLight.SEGS, CaveLight.a, 0)
             GL.glUniform4fv(loc(p, "uCaveB[0]"), CaveLight.SEGS, CaveLight.b, 0)
@@ -854,7 +855,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             var ch = 0
             for (br in Bridges.all) if (!br.cross && ch < 3) {
                 chA[ch * 4] = br.x.toFloat(); chA[ch * 4 + 1] = br.z.toFloat(); chA[ch * 4 + 2] = br.dx.toFloat(); chA[ch * 4 + 3] = br.dz.toFloat()
-                chB[ch * 4] = br.len.toFloat(); chB[ch * 4 + 1] = br.bend.toFloat(); chB[ch * 4 + 3] = 1f
+                chB[ch * 4] = br.len.toFloat(); chB[ch * 4 + 1] = br.bend.toFloat(); chB[ch * 4 + 2] = br.wave.toFloat(); chB[ch * 4 + 3] = br.depth.toFloat()
                 ch++
             }
             GL.glUniform4fv(loc(groundProg, "uChA[0]"), 3, chA, 0)
@@ -2170,6 +2171,19 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 val c = if (side < 0) Palette.raceLeft else Palette.raceRight
                 bRace.add(px, py, pz, 3.8, 3.0, c, RACE_GLOW_ALPHA * wave, py - g)
                 bRace.add(px, py, pz, 1.6, 1.0, c, RACE_GLOW_ALPHA * .7 * wave, py - g)
+            }
+        }
+        if (course) for (br in com.weaveracer.game.sim.Routes.all) {   // where the other ways go
+            var a = br.from
+            while (a <= br.to) {
+                var d = a - here; if (d > tr.length / 2) d -= tr.length; if (d < -tr.length / 2) d += tr.length
+                if (d > -20 && d < 120) {
+                    val i = tr.indexAt(a); val l = br.lane(a)
+                    val px = tr.xs[i] - tr.dzs[i] * l; val pz = tr.zs[i] + tr.dxs[i] * l
+                    val g = com.weaveracer.game.sim.World.surface(px, pz, false, if (br.level == com.weaveracer.game.sim.RouteLevel.HIGH) 1e9 else groundHeight(px, pz))
+                    bRace.add(px, g + .45, pz, 1.4, 1.0, if (br.level == com.weaveracer.game.sim.RouteLevel.LOW) Palette.raceLeft else Palette.raceRight, RACE_GLOW_ALPHA, .45)
+                }
+                a += 6.0
             }
         }
         // the start line across the course (a row of white patches), if it is near

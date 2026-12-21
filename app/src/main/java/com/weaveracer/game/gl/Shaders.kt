@@ -22,7 +22,7 @@ object Shaders {
     // filled from World.rampsNear / lakesNear). The same formulas as sim/World.kt (hillHeight, rampRise, lakeBasin): keep them so.
     private val GROUND_FN = """
 uniform vec4 uRamp[16];   // foot x, z, rise direction x, z (0, 0: none)
-uniform vec4 uChA[3], uChB[3];   // the ravines under the side bridges: middle x, z, direction; length, bow, -, on
+uniform vec4 uChA[3], uChB[3];   // the ravines under the side bridges: middle x, z, direction; length, bow, S wave, depth (0: none)
 uniform vec4 uLake[4];    // middle x, z, radius (0: none), water level
 uniform vec4 uTube[4];    // that lake's tube: direction x, z, 1 if it has one
 uniform float uCourseOn;  // 1 in the course race: its own hills and gorges (sim/Courses.kt, ReliefPiece: keep them the same)
@@ -102,10 +102,10 @@ float gh(float x, float z) {
     if (b.w < 0.5) continue;
     vec2 p = vec2(x, z) - a.xy;
     float u = dot(p, a.zw);
-    if (abs(u) >= b.x * 0.35) continue;
+    if (abs(u) >= b.x * 0.42) continue;
     float s = 2.0 * u / b.x;
-    float l = abs(p.y * a.z - p.x * a.w - b.y * max(0.0, 1.0 - s * s));
-    ravine = max(ravine, 9.0 * (1.0 - smoothstep(b.x * 0.15, b.x * 0.35, abs(u))) * (1.0 - smoothstep(7.0, 15.0, l)));
+    float l = abs(p.y * a.z - p.x * a.w - b.y * max(0.0, 1.0 - s * s) - b.z * sin(3.14159265 * s));
+    ravine = max(ravine, b.w * (1.0 - smoothstep(b.x * 0.1, b.x * 0.42, abs(u))) * (1.0 - smoothstep(6.0, 16.0, l)));
   }
   g -= ravine;
   for (int i = 0; i < 4; i++) {
@@ -252,18 +252,23 @@ uniform vec3 uHoleLens;   // the membrane's lens: the middle of the hole on scre
 uniform vec2 uClip;
 // The cave (CaveLight): the sun reaches under the rock only through the openings (and at the mouths).
 uniform vec4 uCaveA[20], uCaveB[20], uHoleA[3], uHoleB[3];
-uniform vec3 uCaveC;
+uniform vec4 uCaveC;     // middle x, z, radius, the highest ceiling
+uniform int uCaveN;      // segments in use
 uniform vec4 uWater[4];   // the lakes: middle x, z, radius (0: none), water level
 // x: how far under the rock (0..1), y: the share of the sun that gets in
 vec2 caveSun(vec3 p, vec3 L) {
-  if (uCaveC.z <= 0.0 || distance(p.xz, uCaveC.xy) > uCaveC.z) return vec2(0.0, 1.0);
+  vec2 oc = p.xz - uCaveC.xy;
+  if (uCaveC.z <= 0.0 || p.y > uCaveC.w || dot(oc, oc) > uCaveC.z * uCaveC.z) return vec2(0.0, 1.0);
   float under = 0.0;
-  for (int i = 0; i < 20; i++) {
+  for (int i = 0; i < uCaveN; i++) {
     vec4 a = uCaveA[i], b = uCaveB[i];
     if (a.z <= 0.0 || p.y > a.w) continue;
     vec2 d = b.xy - a.xy;
     float t = clamp(dot(p.xz - a.xy, d) / max(dot(d, d), 0.001), 0.0, 1.0);
-    float in_ = 1.0 - smoothstep(a.z - 1.0, a.z + 0.5, distance(p.xz, a.xy + d * t));
+    vec2 off = p.xz - a.xy - d * t;
+    float d2 = dot(off, off), far = a.z + 0.5;
+    if (d2 >= far * far) continue;
+    float in_ = 1.0 - smoothstep(a.z - 1.0, far, sqrt(d2));
     under = max(under, in_ * (1.0 - mix(b.z, b.w, t)));
     if (under > 0.99) break;
   }
@@ -274,6 +279,7 @@ vec2 caveSun(vec3 p, vec3 L) {
     if (h.w <= 0.0 || p.y > h.z) continue;
     vec2 q = p.xz + L.xz * ((h.z - p.y) / max(L.y, 0.2)) - h.xy;
     vec2 e = vec2(dot(q, f.xy) / h.w, dot(q, vec2(-f.y, f.x)) / f.z);
+    if (dot(e, e) > 2.25) continue;   // outside the widest the contour gets
     float an = atan(e.y, e.x + 1e-5);
     float r = 1.0 + 0.12 * sin(3.0 * an) + 0.07 * sin(5.0 * an + 1.0);
     vis = max(vis, 1.0 - smoothstep(r - 0.18, r + 0.12, length(e)));

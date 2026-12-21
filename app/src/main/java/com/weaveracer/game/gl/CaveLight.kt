@@ -8,7 +8,8 @@ object CaveLight {
     val a = FloatArray(SEGS * 4); val b = FloatArray(SEGS * 4)
     val holeA = FloatArray(12); val holeB = FloatArray(12)
     /** x, z, radius of the whole cave (radius 0: no cave). */
-    val bound = FloatArray(3)
+    val bound = FloatArray(4)
+    var count = 0; private set
     private var built: CaveHill? = null
 
     private fun world(s: Double, l: Double): Pair<Double, Double> {
@@ -18,7 +19,7 @@ object CaveLight {
     }
 
     fun update() {
-        if (!Cave.active) { bound[2] = 0f; built = null; return }
+        if (!Cave.active) { bound[2] = 0f; count = 0; built = null; return }
         val h = Cave.hill
         if (built === h) return
         built = h
@@ -53,5 +54,7 @@ object CaveLight {
         }
         val (cx, cz) = world(Cave.LEN / 2, 0.0)
         bound[0] = cx.toFloat(); bound[1] = cz.toFloat(); bound[2] = (Cave.LEN / 2 + 30.0).toFloat()
+        count = n
+        bound[3] = (0 until n).maxOfOrNull { a[it * 4 + 3] } ?: 0f
     }
 }

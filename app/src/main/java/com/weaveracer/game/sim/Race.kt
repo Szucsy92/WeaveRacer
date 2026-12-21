@@ -554,7 +554,8 @@ fun stepRace(s: Simulation, steering: Double, dt: Double) {
         Bridges.all.firstOrNull { !it.cross && at > it.s - it.len / 2 - 40.0 && at < it.s + it.len / 2 + 5.0 }?.let { br ->
             val side = if (br.off < 0) -1.0 else 1.0
             val clear = abs(br.off) - 15.0
-            if (rv.spec.slot % 3 == 0) rv.lane = br.off
+            if (rv.spec.slot % 3 == 0) rv.lane = br.off + br.bow(at - br.s)
+            else if (rv.spec.slot % 3 == 1) rv.lane = Routes.all.firstOrNull { it.level == RouteLevel.LOW && it.covers(at) }?.lane?.invoke(at) ?: (clear * side)
             else if (rv.lane * side > clear) rv.lane = clear * side
         }
         val ahead = 22.0 + 10 * skill; val gain = 1.7 + 0.8 * skill
