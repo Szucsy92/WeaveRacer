@@ -5,6 +5,7 @@
  */
 package com.weaveracer.game.gl
 
+import com.weaveracer.game.sim.TUBE_R
 import com.weaveracer.game.sim.PolarGround
 import com.weaveracer.game.sim.ReliefPiece
 import com.weaveracer.game.sim.LAKE_DEPTH
