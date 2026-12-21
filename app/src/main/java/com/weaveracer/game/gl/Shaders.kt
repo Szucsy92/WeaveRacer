@@ -60,7 +60,7 @@ float polarRise(float x, float z) {
     float len = f.y;
     if (a >= len) continue;
     if (f.w < 0.5) g += f.z * (1.0 - smoothstep(${ReliefPiece.HILL_CREST} * len, len, a)) * (1.0 - smoothstep(${ReliefPiece.HILL_FLAT}, ${ReliefPiece.HILL_WIDE}, abs(side - f.w * 100.0)));
-    else g += f.z * (1.0 - smoothstep(${ReliefPiece.GORGE_CREST} * len, len, a)) * smoothstep(${ReliefPiece.BANK_FROM}, ${ReliefPiece.BANK_TO}, al) * (1.0 - smoothstep(${ReliefPiece.BANK_DOWN}, ${ReliefPiece.BANK_END}, al));
+    else g += f.z * (f.w > 1.5 ? 0.85 + 0.15 * cos(dt * 9.0) : 1.0) * (1.0 - smoothstep((f.w > 1.5 ? 0.8 : ${ReliefPiece.GORGE_CREST}) * len, len, a)) * smoothstep(${ReliefPiece.BANK_FROM}, ${ReliefPiece.BANK_TO}, al) * (1.0 - smoothstep(${ReliefPiece.BANK_DOWN}, ${ReliefPiece.BANK_END}, al));
   }
   return g;
 }

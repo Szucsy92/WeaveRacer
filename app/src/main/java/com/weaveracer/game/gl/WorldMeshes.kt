@@ -15,6 +15,7 @@
  */
 package com.weaveracer.game.gl
 
+import kotlin.math.sign
 import com.weaveracer.game.sim.*
 import kotlin.math.PI
 import kotlin.math.abs
@@ -204,6 +205,31 @@ object WorldGeo {
             val l0 = 9.0 + 2.0 * j; val l1 = l0 + 2.0
             b.quad(at(s0, l0, h.top(s0, l0), 1.0), at(s1, l0, h.top(s1, l0), 1.0), at(s1, l1, h.top(s1, l1), 1.0), at(s0, l1, h.top(s0, l1), 1.0))
         }
+        return b.build()
+    }
+
+    /** A ragged rock arch: a squared-off ring swept from foot to foot; [far] has a quarter of the triangles. */
+    fun arch(a: Arch, far: Boolean): MeshData {
+        val b = B()
+        val n = if (far) 16 else 32; val m = if (far) 8 else 16
+        val c = RaceTrack.indexAt(a.s)
+        val dx = RaceTrack.dxs[c]; val dz = RaceTrack.dzs[c]
+        fun ground(l: Double) = groundHeight(RaceTrack.xs[c] - dz * l, RaceTrack.zs[c] + dx * l)
+        val left = ground(-a.w); val right = ground(a.w)
+        val ids = Array(n + 1) { i ->
+            val t = -0.12 + (PI + 0.24) * i / n
+            IntArray(m) { j ->
+                val f = 2 * PI * j / m
+                val rough = 1.0 + 0.2 * sin(5 * t + a.seed) * sin(3 * f + a.seed) + 0.12 * sin(11 * t + 2 * f)
+                val out = a.r * rough * cos(f)
+                val along = a.d * sign(sin(f)) * abs(sin(f)).pow(0.4) * (1.0 + 0.08 * sin(7 * t + a.seed))
+                val l = (a.w + out) * cos(t)
+                val y = left + (right - left) * (1 - cos(t)) / 2 + (a.h + out) * sin(t)
+                b.v(RaceTrack.xs[c] + dx * along - dz * l, y, RaceTrack.zs[c] + dz * along + dx * l,
+                    -dz * cos(t) * cos(f) + dx * sin(f), sin(t) * cos(f), dx * cos(t) * cos(f) + dz * sin(f))
+            }
+        }
+        for (i in 0 until n) for (j in 0 until m) b.quad(ids[i][j], ids[i + 1][j], ids[i + 1][(j + 1) % m], ids[i][(j + 1) % m])
         return b.build()
     }
 

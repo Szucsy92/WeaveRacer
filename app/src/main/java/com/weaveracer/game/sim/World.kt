@@ -518,6 +518,7 @@ object World {
             }
         }
         Cave.push(x, z, y)?.let { return it }
+        Arches.push(x, z, y)?.let { return it }
         Bridges.push(x, z, y)?.let { return it }
         val c = cellAt(x, z)
         for (r in c.ridges) hillPush(r.hill, x, z, y, rad)?.let { return it }
@@ -566,6 +567,7 @@ object World {
     fun keeps(t: Tree): Boolean {
         val x = t.x; val z = t.z
         if (Bridges.covers(x, z)) return false
+        if (Arches.covers(x, z)) return false
         val cave = Cave.local(x, z)
         if (cave != null && cave.first > -Cave.APRON - 5 && cave.first < Cave.LEN + 10 && abs(cave.second) < 50) return false
         val c = cellAt(x, z)

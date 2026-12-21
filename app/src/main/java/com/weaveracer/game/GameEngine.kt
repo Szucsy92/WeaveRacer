@@ -990,7 +990,7 @@ class GameEngine(
         val sinceLand = t - r.landAt
         val land = if (sinceLand in 0.0..0.45) -sin(sinceLand / .45 * PI) * min(1.0, r.landV / 14.0) * .35 else 0.0
         // what the camera is in: a tunnel's dark, a tube under the water (the renderer darkens and tints by these)
-        tunnelK += (max(World.inTunnel(s.x, s.z, r.y), com.weaveracer.game.sim.Cave.dark(s.x, s.z, r.y)) - tunnelK) * min(1.0, raw * 4.0)
+        tunnelK += (max(World.inTunnel(s.x, s.z, r.y), max(com.weaveracer.game.sim.Cave.dark(s.x, s.z, r.y), com.weaveracer.game.sim.Arches.dark(s.x, s.z))) - tunnelK) * min(1.0, raw * 4.0)
         val wet = if (World.underwater(s.x, podY + 1.05, s.z) != null) 1.0 else 0.0
         underwaterK += (wet - underwaterK) * min(1.0, raw * 6.0)
         val k = (r.speed / raceTop(s.difficulty)).coerceIn(0.0, 1.4)

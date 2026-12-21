@@ -598,6 +598,15 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // Deepen the atmospheric veil: richer hues, lower luminance, less milky daylight.
         fog = floatArrayOf(fog[0] * .80f, fog[1] * .78f, fog[2] * .82f)
         sky = floatArrayOf(sky[0] * .88f, sky[1] * .86f, sky[2] * .92f)
+        // each course its own air: green forest, cold blue mountain, amber gorge, red canyon
+        if (com.weaveracer.game.sim.World.courseMode) {
+            val t = when (com.weaveracer.game.sim.RaceTrack.index) {
+                0 -> floatArrayOf(.86f, 1.12f, .88f); 1 -> floatArrayOf(.84f, .98f, 1.24f)
+                2 -> floatArrayOf(1.22f, .98f, .76f); else -> floatArrayOf(1.30f, .88f, .74f)
+            }
+            fog = FloatArray(3) { fog[it] * t[it] }
+            sky = FloatArray(3) { sky[it] * (1f + (t[it] - 1f) * .6f) }
+        }
         if (xmas) { fog = Palette.mix(fog, Palette.xmasFog, .32f); sky = Palette.mix(sky, Palette.xmasSky, .28f) }
         groundC = Palette.mix(fog, Palette.pursuer, red * .55f)
         // Ambient fill prevents crushed shadows without flattening the directional sunlight.
@@ -1972,7 +1981,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 crR0 = pol.r0.toFloat()
                 for ((i, f) in RaceTrack.course.polarRelief.withIndex()) {
                     if (i >= PolarGround.MAX_FEATURES) break
-                    crF[i * 4] = f.center.toFloat(); crF[i * 4 + 1] = f.half.toFloat(); crF[i * 4 + 2] = f.height.toFloat(); crF[i * 4 + 3] = if (f.gorge) 1f else (f.off / 100.0).toFloat()
+                    crF[i * 4] = f.center.toFloat(); crF[i * 4 + 1] = f.half.toFloat(); crF[i * 4 + 2] = f.height.toFloat(); crF[i * 4 + 3] = if (f.joined) 2f else if (f.gorge) 1f else (f.off / 100.0).toFloat()
                 }
             }
         }
@@ -1996,6 +2005,11 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         for (rg in World.ridgesNear(s.x, s.z, 170.0)) near.add(rg.hill)
         near.addAll(World.canyonsNear(s.x, s.z, 170.0))
         for (k in World.lakesNear(s.x, s.z, 170.0, 4)) if (k.tube) { near.add(k); near.addAll(k.hills) }   // (the lake itself keeps its tube's glass mesh)
+        for (a in com.weaveracer.game.sim.Arches.current) {
+            val i = RaceTrack.indexAt(a.s)
+            val d = kotlin.math.hypot(s.x - RaceTrack.xs[i], s.z - RaceTrack.zs[i])
+            if (d < 160.0) near.add(a) else if (d < 340.0) near.add("far" to a)
+        }
         if (com.weaveracer.game.sim.Cave.active) {   // two levels of detail, none far away
             val i = RaceTrack.indexAt(com.weaveracer.game.sim.Cave.S0 + com.weaveracer.game.sim.Cave.LEN / 2)
             val d = kotlin.math.hypot(s.x - RaceTrack.xs[i], s.z - RaceTrack.zs[i])
@@ -2013,7 +2027,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         bindMaps(floorTex, floorN, floorR)
         for (f in near) {
             if (f is Lake) continue
-            val m = worldMeshes.getOrPut(f) { Mesh(if (f is com.weaveracer.game.sim.CaveHill) WorldGeo.cave() else if (f is Pair<*, *>) WorldGeo.cave(true) else if (f is Bridge) WorldGeo.bridge(f) else if (f is FarBridge) WorldGeo.bridge(f.bridge, true) else if (f is Hill) WorldGeo.hill(f) else WorldGeo.canyon(f as Canyon), 1) }
+            val m = worldMeshes.getOrPut(f) { Mesh(if (f is com.weaveracer.game.sim.Arch) WorldGeo.arch(f, false) else if (f is Pair<*, *> && f.second is com.weaveracer.game.sim.Arch) WorldGeo.arch(f.second as com.weaveracer.game.sim.Arch, true) else if (f is com.weaveracer.game.sim.CaveHill) WorldGeo.cave() else if (f is Pair<*, *>) WorldGeo.cave(true) else if (f is Bridge) WorldGeo.bridge(f) else if (f is FarBridge) WorldGeo.bridge(f.bridge, true) else if (f is Hill) WorldGeo.hill(f) else WorldGeo.canyon(f as Canyon), 1) }
             uploadOne(m, identity)
         }
     }
