@@ -545,6 +545,10 @@ fun stepRace(s: Simulation, steering: Double, dt: Double) {
         val rtop = raceTop(s.difficulty) * (0.90 + 0.12 * skill) * rv.life.pace(rr.time)
         // its line wanders across the course, a little different for each (the course is wide); and it weaves between the trunks and the rock on the way
         rv.lane = aiLane(rr.time, rv.spec.slot, skill)
+        if (Cave.active) {
+            val cs = RaceTrack.along[rr.index] - Cave.S0
+            if (cs > -90 && cs < Cave.LEN) rv.lane = Cave.hill.centre(cs.coerceAtLeast(0.0)) + rv.lane.coerceIn(-4.0, 4.0)
+        }
         val ahead = 22.0 + 10 * skill; val gain = 1.7 + 0.8 * skill
         aiGather(s, rv)
         aiPlan(s, rv, ahead, gain, rv.lane, dt)
@@ -695,6 +699,11 @@ fun podWorld(b: PodBody, sub: Double, now: Double): Double {
         if (r.y < ground) r.y = ground   // (comes down next substep with its speed as the landing)
     }
     r.groundPrev = ground
+    Cave.local(b.x, b.z)?.let { (cs, cl) ->
+        val g = groundHeight(b.x, b.z)
+        val lim = g + Cave.hill.headLimit(cs, cl, r.y - g, Cave.BODY)
+        if (r.y > lim) { r.y = max(ground, lim); if (r.vy > 0) r.vy = 0.0 }
+    }
     return hit
 }
 

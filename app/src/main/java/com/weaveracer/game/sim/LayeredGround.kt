@@ -23,6 +23,8 @@ class CaveHill(
     val s0: Double, val s1: Double,
     val mouth: Double = 6.0, val crest: Double = 7.0, val roof: Double = 1.2,
     val holes: List<RoofHole> = emptyList(),
+    /** The length of the ramp up to the roof beside the first mouth, l 9..27 (0: none). */
+    val apron: Double = 0.0,
 ) {
     private fun u(s: Double) = (s - s0) / (s1 - s0)
     private fun hall(s: Double): Double { val a = sin(PI * u(s).coerceIn(0.0, 1.0)); return a * a }
@@ -30,6 +32,7 @@ class CaveHill(
 
     /** The upper surface: a long hill, cliffs at the two mouths, soft sides. */
     fun top(s: Double, l: Double): Double {
+        if (s < s0 && s > s0 - apron) return mouth * (s - s0 + apron) / apron * ReliefPiece.smooth(9.0, 13.0, l) * (1 - ReliefPiece.smooth(23.0, 27.0, l))
         if (s < s0 || s > s1) return 0.0
         return (mouth + (crest - mouth) * hall(s)) * (1 - ReliefPiece.smooth(18.0, 48.0, abs(l)))
     }

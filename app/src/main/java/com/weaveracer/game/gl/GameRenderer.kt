@@ -246,7 +246,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private val rampU = FloatArray(64); private val lakeU = FloatArray(16)
     private val relA = FloatArray(ReliefPiece.MAX * 4); private val relB = FloatArray(ReliefPiece.MAX * 4); private var relEpoch = -1
     private val crAmp = FloatArray(4); private val crK = FloatArray(4); private val crPh = FloatArray(4); private var crR0 = 0f
-    private val crF = FloatArray(PolarGround.MAX_FEATURES * 4); private var polarOn = 0f
+    private val crF = FloatArray(PolarGround.MAX_FEATURES * 4); private var polarOn = 0f; private var crBank = 0f
     private var featX = 1e9; private var featZ = 1e9
     private var lastNs = 0L
     /** True while the menu / pause screen is still and drawn at 30 fps. */
@@ -844,7 +844,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             GL.glUniform4f(loc(groundProg, "uCrAmp"), crAmp[0], crAmp[1], crAmp[2], crAmp[3])
             GL.glUniform4f(loc(groundProg, "uCrK"), crK[0], crK[1], crK[2], crK[3])
             GL.glUniform4f(loc(groundProg, "uCrPh"), crPh[0], crPh[1], crPh[2], crPh[3])
-            GL.glUniform1f(loc(groundProg, "uCrR0"), crR0)
+            GL.glUniform1f(loc(groundProg, "uCrR0"), crR0); GL.glUniform1f(loc(groundProg, "uCrBank"), crBank)
             GL.glUniform4fv(loc(groundProg, "uCrF[0]"), PolarGround.MAX_FEATURES, crF, 0)
             material(groundProg, Palette.ground, mode = 3, rough = .95f, maps = true, ns = .5f)
             bindMaps(floorTex, floorN, floorR)
@@ -1924,13 +1924,13 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             crAmp.fill(0f); crK.fill(0f); crPh.fill(0f); crF.fill(0f)
             for (i in 0 until PolarGround.MAX_FEATURES) crF[i * 4 + 3] = -1f
             val pol = RaceTrack.course.polar
-            polarOn = if (pol != null) 1f else 0f
+            polarOn = if (pol != null) 1f else 0f; crBank = pol?.bank?.toFloat() ?: 0f
             if (pol != null) {
                 for ((i, h) in pol.harm.withIndex()) { if (i >= 4) break; crAmp[i] = h.amp.toFloat(); crK[i] = h.k.toFloat(); crPh[i] = h.phase.toFloat() }
                 crR0 = pol.r0.toFloat()
                 for ((i, f) in RaceTrack.course.polarRelief.withIndex()) {
                     if (i >= PolarGround.MAX_FEATURES) break
-                    crF[i * 4] = f.center.toFloat(); crF[i * 4 + 1] = f.half.toFloat(); crF[i * 4 + 2] = f.height.toFloat(); crF[i * 4 + 3] = if (f.gorge) 1f else 0f
+                    crF[i * 4] = f.center.toFloat(); crF[i * 4 + 1] = f.half.toFloat(); crF[i * 4 + 2] = f.height.toFloat(); crF[i * 4 + 3] = if (f.gorge) 1f else (f.off / 100.0).toFloat()
                 }
             }
         }
@@ -1953,6 +1953,11 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         for (rg in World.ridgesNear(s.x, s.z, 170.0)) near.add(rg.hill)
         near.addAll(World.canyonsNear(s.x, s.z, 170.0))
         for (k in World.lakesNear(s.x, s.z, 170.0, 4)) if (k.tube) { near.add(k); near.addAll(k.hills) }   // (the lake itself keeps its tube's glass mesh)
+        if (com.weaveracer.game.sim.Cave.active) {   // two levels of detail, none far away
+            val i = RaceTrack.indexAt(com.weaveracer.game.sim.Cave.S0 + com.weaveracer.game.sim.Cave.LEN / 2)
+            val d = kotlin.math.hypot(s.x - RaceTrack.xs[i], s.z - RaceTrack.zs[i])
+            if (d < 150.0) near.add(com.weaveracer.game.sim.Cave) else if (d < 320.0) near.add("caveFar")
+        }
         val drop = worldMeshes.keys.filter { it !in near }
         for (k in drop) worldMeshes.remove(k)?.release()
         // 1.9.6: the hills and canyon walls are ground: the ground's own material and maps (their texture coordinates are the ground's, world x, z / 4.5)
@@ -1960,7 +1965,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         bindMaps(floorTex, floorN, floorR)
         for (f in near) {
             if (f is Lake) continue
-            val m = worldMeshes.getOrPut(f) { Mesh(if (f is Hill) WorldGeo.hill(f) else WorldGeo.canyon(f as Canyon), 1) }
+            val m = worldMeshes.getOrPut(f) { Mesh(if (f === com.weaveracer.game.sim.Cave) WorldGeo.cave() else if (f == "caveFar") WorldGeo.cave(true) else if (f is Hill) WorldGeo.hill(f) else WorldGeo.canyon(f as Canyon), 1) }
             uploadOne(m, identity)
         }
     }

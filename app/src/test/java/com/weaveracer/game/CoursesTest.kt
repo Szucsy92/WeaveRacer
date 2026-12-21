@@ -1,6 +1,6 @@
 /*
  * Weave Racer - CoursesTest.kt (unit test)
- * Tests: the eight courses (sim/Courses.kt; four of straights and arcs, four curved): each is a closed line with room to race, a bare start, its
+ * Tests: the four courses (sim/Courses.kt; one of straights and arcs, three curved): each is a closed line with room to race, a bare start, its
  * elements laid on straights (the first four) or along the curve (the curved ones) and clear of the rest of the course, the line itself free of rock, the ground's relief (hills, gorges) smooth and in the height field, every element in
  * the cells it reaches, the edge glow narrowing in the narrow ways, and a different course every game. Written without compiling or running anything.
  */
@@ -60,7 +60,7 @@ class CoursesTest {
     }
 
     @Test fun everyCourseIsClosedWithRoomToRace() {
-        assertEquals(8, Courses.count)
+        assertEquals(4, Courses.count)
         for (k in 0 until Courses.count) {
             val c = Courses.build(k); val n = c.xs.size
             assertTrue("${c.name}: length ${c.length}", c.length in 1500.0..2600.0)
@@ -149,6 +149,21 @@ class CoursesTest {
         }
     }
 
+    @Test fun theBendsAreBankedTowardsTheOutside() {
+        val p = Courses.specs[1].polar!!
+        var banked = 0
+        for (i in 0 until 360) {
+            val t = -PI + i * PI / 180
+            val r = p.radius(t); val rp = p.radiusSlope(t); val q = kotlin.math.hypot(r, rp)
+            val w = (r * r + 2 * rp * rp - r * p.radiusCurve(t)) / (q * q * q) * 120.0
+            if (abs(w) < 0.5 || abs(t) * q < 180.0) continue
+            fun rise(o: Double): Double { val d = r + o * q / r; return PolarGround.rise(p, emptyList(), d * kotlin.math.cos(t), d * kotlin.math.sin(t)) }
+            val out = if (w > 0) 18.0 else -18.0
+            assertTrue(rise(out) > rise(-out) + 1.0); banked++
+        }
+        assertTrue(banked > 20)
+    }
+
     @Test fun theGroundRisesWhereTheReliefIs() {
         for (k in 0 until Courses.count) {
             RaceTrack.select(k); World.useCourse(true)
@@ -214,7 +229,7 @@ class CoursesTest {
             assertEquals("${c.name}: at the start", RACE_EDGE, c.edge[at(c, 0.0)], 1e-9)
             // the narrow ways: a tunnel, a canyon, a tube
             for ((n, r) in spec.ridges.withIndex()) assertTrue("${c.name}: ${c.edge[at(c, r.s)]}", c.edge[at(c, r.s)] < c.ridges[n].hill.way)
-            for (l in spec.lakes) assertTrue("${c.name}: ${c.edge[at(c, l.s)]}", c.edge[at(c, l.s)] < 3.5)
+            for (l in spec.lakes) assertTrue("${c.name}: ${c.edge[at(c, l.s)]}", c.edge[at(c, l.s)] < 7.0)
             if (spec.canyons.isNotEmpty()) assertTrue("${c.name}: ${c.edge.minOrNull()}", c.edge.minOrNull()!! < 7.0)
             for (e in c.edge) assertTrue(e in 2.0..RACE_EDGE + 1e-9)
         }
@@ -282,7 +297,7 @@ class CoursesTest {
                 assertTrue(World.rampsNear(r.x, r.z, 60.0, 16).any { it === r })
             }
         }
-        assertEquals(4, curved)
+        assertEquals(3, curved)
     }
 
     @Test fun theNetRulesCarryTheCourse() {

@@ -30,25 +30,33 @@ uniform vec4 uCrAmp;      // the curve's radius: r = R0 (1 + sum amp sin(k t + p
 uniform vec4 uCrK;
 uniform vec4 uCrPh;
 uniform float uCrR0;
-uniform vec4 uCrF[${PolarGround.MAX_FEATURES}];   // the features: angle of the middle, half length (m), height (m), kind (0 hill, 1 gorge, < 0 none)
+uniform float uCrBank;    // banked corners (m at the outer side; 0: none)
+uniform vec4 uCrF[${PolarGround.MAX_FEATURES}];   // the features: angle of the middle, half length (m), height (m), kind (1 gorge; a hill: its sideways offset / 100, within +-0.38; -1 none)
 float polarRise(float x, float z) {
   float t = atan(z, x);
   vec4 arg = uCrK * t + uCrPh;
   float r = uCrR0 * (1.0 + dot(uCrAmp, sin(arg)));
   float rp = uCrR0 * dot(uCrAmp * uCrK, cos(arg));
   float q = sqrt(r * r + rp * rp);
-  float al = abs((length(vec2(x, z)) - r) * r / q);
+  float side = (length(vec2(x, z)) - r) * r / q;
+  float al = abs(side);
   if (al > ${ReliefPiece.RELIEF_REACH}) return 0.0;
   float g = 0.0;
+  if (uCrBank > 0.0) {
+    float r2 = -uCrR0 * dot(uCrAmp * uCrK * uCrK, sin(arg));
+    float w = clamp((r * r + 2.0 * rp * rp - r * r2) / (q * q * q) * 120.0, -1.0, 1.0);
+    float o = w < 0.0 ? -side : side;
+    g += uCrBank * abs(w) * smoothstep(-18.0, 22.0, o) * (1.0 - smoothstep(40.0, 80.0, o)) * smoothstep(90.0, 170.0, abs(t) * q);
+  }
   for (int k = 0; k < ${PolarGround.MAX_FEATURES}; k++) {
     vec4 f = uCrF[k];
-    if (f.w < 0.0) continue;
+    if (f.w < -0.5) continue;
     float dt = t - f.x;
     dt -= 6.28318530718 * floor((dt + 3.14159265359) / 6.28318530718);
     float a = abs(dt) * q;
     float len = f.y;
     if (a >= len) continue;
-    if (f.w < 0.5) g += f.z * (1.0 - smoothstep(${ReliefPiece.HILL_CREST} * len, len, a)) * (1.0 - smoothstep(${ReliefPiece.HILL_FLAT}, ${ReliefPiece.HILL_WIDE}, al));
+    if (f.w < 0.5) g += f.z * (1.0 - smoothstep(${ReliefPiece.HILL_CREST} * len, len, a)) * (1.0 - smoothstep(${ReliefPiece.HILL_FLAT}, ${ReliefPiece.HILL_WIDE}, abs(side - f.w * 100.0)));
     else g += f.z * (1.0 - smoothstep(${ReliefPiece.GORGE_CREST} * len, len, a)) * smoothstep(${ReliefPiece.BANK_FROM}, ${ReliefPiece.BANK_TO}, al) * (1.0 - smoothstep(${ReliefPiece.BANK_DOWN}, ${ReliefPiece.BANK_END}, al));
   }
   return g;

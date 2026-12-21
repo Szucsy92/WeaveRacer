@@ -31,3 +31,10 @@ class LayeredGroundTest {
     }
     @Test fun mouthIsOpen() = assertTrue(hill.passes(-5.0, 0.0, 0.0, 5.0, 0.0, 0.0, 2.0))
 }
+
+class ApronTest {
+    @org.junit.Test fun theRampReachesTheRoof() {
+        val h = com.weaveracer.game.sim.CaveHill(0.0, 160.0, apron = 30.0)
+        org.junit.Assert.assertEquals(h.top(0.0, 18.0), h.top(-0.001, 18.0), 0.05)
+    }
+}

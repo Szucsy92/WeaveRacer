@@ -40,19 +40,19 @@ const val RAMP_HALF = 9.0
 const val RAMP_EDGE = 2.4
 const val RAMP_H = 3.2
 /** A lake's basin: how deep its bottom is under the water (m). */
-const val LAKE_DEPTH = 7.0
+const val LAKE_DEPTH = 11.0
 /** The glass tube across a lake: its radius, and how far from its axis a pod may go in it (m). */
-const val TUBE_R = 3.6
+const val TUBE_R = 7.2
 const val TUBE_ROOM = 1.6
 /** The tube's axis over the lake's floor (m): the tube is half buried in it (1.5.0; it was 3.0 and the pipe lay on the floor). */
-const val TUBE_AXIS = 1.3
+const val TUBE_AXIS = 2.6
 /** The hills the tube starts and ends in (1.5.0): the roofed part's half length, the cutting beyond it, the half width of the foot, the height, the way's half width and arch (m). */
 const val TUBE_HILL_HALF = 4.0
-const val TUBE_HILL_CUT = 12.0
-const val TUBE_HILL_WIDE = 16.0
-const val TUBE_HILL_H = 9.0
-const val TUBE_WAY = 3.9
-const val TUBE_ARCH = 5.2
+const val TUBE_HILL_CUT = 20.0
+const val TUBE_HILL_WIDE = 30.0
+const val TUBE_HILL_H = 15.0
+const val TUBE_WAY = 7.8
+const val TUBE_ARCH = 10.4
 /** A ridge's hill (1.5.0): the length of its tunnel, the half width of its foot, its height, the cutting leading to each portal; the tunnel's half width and height (m). */
 const val RIDGE_LEN = 64.0
 const val RIDGE_HALF = 40.0
@@ -412,7 +412,8 @@ object World {
     fun surface(x: Double, z: Double, inTube: Boolean, y: Double = Double.POSITIVE_INFINITY): Double {
         val g = groundHeight(x, z)
         if (inTube) return g
-        val base = g + max(0.0, skinAt(x, z, y, g))
+        val cave = Cave.local(x, z)
+        val base = g + max(max(0.0, skinAt(x, z, y, g)), if (cave == null) 0.0 else Cave.hill.support(cave.first, cave.second, y - g))
         val k = waterAt(x, z) ?: return base
         return max(base, k.level)
     }
@@ -485,6 +486,7 @@ object World {
      * back inside a hill's way or a tube's glass: (dx, dz), or null when it is free. The normal of the push is the direction of the hit.
      */
     fun pushOut(x: Double, z: Double, y: Double, rad: Double, inTube: Boolean): Pair<Double, Double>? {
+        Cave.push(x, z, y)?.let { return it }
         val c = cellAt(x, z)
         for (r in c.ridges) hillPush(r.hill, x, z, y, rad)?.let { return it }
         for (cy in c.canyons) {
@@ -538,6 +540,8 @@ object World {
      */
     fun keeps(t: Tree): Boolean {
         val x = t.x; val z = t.z
+        val cave = Cave.local(x, z)
+        if (cave != null && cave.first > -Cave.APRON - 5 && cave.first < Cave.LEN + 10 && abs(cave.second) < 50) return false
         val c = cellAt(x, z)
         for (k in c.lakes) {
             if (hypot(x - k.x, z - k.z) < k.r + 3) return false

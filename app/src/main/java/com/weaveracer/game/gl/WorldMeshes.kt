@@ -91,6 +91,48 @@ object WorldGeo {
      * edge .. right foot). The skin covers the whole way where it is roofed and is cut out of it over the cutting, whose walls go down the
      * way's two edges; the arch lines the roofed part and the mouths' faces join it to the skin.
      */
+    /** The cave: the roof's top with the opening left out, the ceiling, and the walls and cliffs down to the ground. */
+    fun cave(far: Boolean = false): MeshData {
+        val b = B()
+        val h = Cave.hill
+        val ss = if (far) 40 else 80; val ls = if (far) 32 else 64
+        fun at(s: Double, l: Double, y: Double, wy: Double): Int {
+            val i = RaceTrack.indexAt(Cave.S0 + s)
+            val off = Cave.S0 + s - RaceTrack.along[i]
+            val x = RaceTrack.xs[i] + RaceTrack.dxs[i] * off - RaceTrack.dzs[i] * l
+            val z = RaceTrack.zs[i] + RaceTrack.dzs[i] * off + RaceTrack.dxs[i] * l
+            return b.v(x, groundHeight(x, z) + y, z, 0.0, wy, 0.0)
+        }
+        val ds = Cave.LEN / ss; val dl = 96.0 / ls
+        fun solid(i: Int, j: Int) = !h.inCave((i + .5) * ds, -48 + (j + .5) * dl)
+        for (i in 0 until ss) for (j in 0 until ls) {
+            val s0 = i * ds; val s1 = s0 + ds; val l0 = -48 + j * dl; val l1 = l0 + dl
+            val sm = s0 + ds / 2; val lm = l0 + dl / 2
+            val inside = !solid(i, j)
+            fun sheet(wy: Double, y: (Double, Double) -> Double) =
+                b.quad(at(s0, l0, y(s0, l0), wy), at(s1, l0, y(s1, l0), wy), at(s1, l1, y(s1, l1), wy), at(s0, l1, y(s0, l1), wy))
+            if (!(inside && h.open(sm, lm))) sheet(1.0) { s, l -> h.top(s, l) }
+            if (inside && !h.open(sm, lm)) sheet(-1.0) { s, l -> h.ceiling(s, l) }
+            // walls between the cave and the rock, cliffs at the two ends
+            fun wall(sa: Double, la: Double, sb: Double, lb: Double, hi: (Double, Double) -> Double) =
+                b.quad(at(sa, la, 0.0, 0.3), at(sb, lb, 0.0, 0.3), at(sb, lb, hi(sb, lb), 0.3), at(sa, la, hi(sa, la), 0.3))
+            if (inside && j > 0 && solid(i, j - 1)) wall(s0, l0, s1, l0) { s, l -> h.ceiling(s, l) }
+            if (inside && j < ls - 1 && solid(i, j + 1)) wall(s0, l1, s1, l1) { s, l -> h.ceiling(s, l) }
+            for ((edge, end) in listOf(0 to s0, ss - 1 to s1)) if (i == edge) {
+                if (!inside) wall(end, l0, end, l1) { s, l -> h.top(s, l) }
+                else b.quad(at(end, l0, h.ceiling(end, l0), 0.3), at(end, l1, h.ceiling(end, l1), 0.3), at(end, l1, h.top(end, l1), 0.3), at(end, l0, h.top(end, l0), 0.3))
+            }
+        }
+        // the ramp up to the roof
+        val na = 10; val nl = 9
+        for (i in 0 until na) for (j in 0 until nl) {
+            val s0 = -Cave.APRON + Cave.APRON * i / na; val s1 = s0 + Cave.APRON / na - if (i == na - 1) 0.001 else 0.0
+            val l0 = 9.0 + 2.0 * j; val l1 = l0 + 2.0
+            b.quad(at(s0, l0, h.top(s0, l0), 1.0), at(s1, l0, h.top(s1, l0), 1.0), at(s1, l1, h.top(s1, l1), 1.0), at(s0, l1, h.top(s0, l1), 1.0))
+        }
+        return b.build()
+    }
+
     fun hill(h: Hill): MeshData {
         val b = B()
         val rx = h.dz; val rz = -h.dx              // across: the way's right

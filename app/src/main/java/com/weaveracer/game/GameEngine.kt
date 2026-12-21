@@ -989,7 +989,7 @@ class GameEngine(
         val sinceLand = t - r.landAt
         val land = if (sinceLand in 0.0..0.45) -sin(sinceLand / .45 * PI) * min(1.0, r.landV / 14.0) * .35 else 0.0
         // what the camera is in: a tunnel's dark, a tube under the water (the renderer darkens and tints by these)
-        tunnelK += (World.inTunnel(s.x, s.z, r.y) - tunnelK) * min(1.0, raw * 4.0)
+        tunnelK += (max(World.inTunnel(s.x, s.z, r.y), com.weaveracer.game.sim.Cave.dark(s.x, s.z, r.y)) - tunnelK) * min(1.0, raw * 4.0)
         val wet = if (World.underwater(s.x, podY + 1.05, s.z) != null) 1.0 else 0.0
         underwaterK += (wet - underwaterK) * min(1.0, raw * 6.0)
         val k = (r.speed / raceTop(s.difficulty)).coerceIn(0.0, 1.4)
@@ -1033,6 +1033,10 @@ class GameEngine(
         val goal = max(cap, max(podY + CHASE_MIN_UP, floorY))
         if (!chaseSet || goal < chaseY) { chaseY = goal; chaseSet = true } else chaseY += (goal - chaseY) * min(1.0, raw * 3.0)
         c.ey = max(chaseY, floorY) + hum + land
+        com.weaveracer.game.sim.Cave.local(c.ex, c.ez)?.let { (cs, cl) ->   // under the rock the camera stays below the roof
+            val g = com.weaveracer.game.sim.groundHeight(c.ex, c.ez)
+            c.ey = min(c.ey, g + com.weaveracer.game.sim.Cave.hill.headLimit(cs, cl, podY - g, 0.5))
+        }
         c.tx = s.x - sin(vh) * 18; c.tz = s.z - cos(vh) * 18
         // the view tilts with the ground ahead (up a hill, down into a dip) and with the flight (nose up off a ramp, down to the landing)
         val ahead = World.surface(c.tx, c.tz, r.inTube, podY) - World.surface(s.x, s.z, r.inTube, podY)

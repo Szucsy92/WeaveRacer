@@ -1,6 +1,6 @@
 /*
  * Weave Racer - sim/Courses.kt
- * The courses (1.8.0, 1.9.0): eight routes on the map: four of straights and arcs (laid out here) and four curved ones (closed curves round the origin; see [PolarShape]), each with its own character, chosen at random for every game. A course is a closed line of
+ * The courses (1.8.0, 1.9.0): four routes on the map: one of straights and arcs and three curved ones (closed curves round the origin; see [PolarShape]), each with its own character, chosen at random for every game. A course is a closed line of
  * straights and arcs (corners rounded by a fillet), and the world's elements stand ON it, laid along its straights, so the way through
  * each is clear: the ramps (the jumps), the ridges with their tunnels (a waterfall over one mouth), a winding canyon (the line follows
  * its S), a lake whose glass tube the line dives into, and the ground itself: hills the line climbs over and gorges it runs through
@@ -40,14 +40,18 @@ class CanyonSpec(val after: Int, val t: Double, val phase: Double, val falls: Li
 class Harmonic(val amp: Double, val k: Int, val phase: Double)
 
 /** A curved course: the closed curve r(t) = r0 (1 + sum amp sin(k t + phase)) round the origin, t the angle (up to four waves). The start line is at t = 0. */
-class PolarShape(val r0: Double, val harm: List<Harmonic>) {
+class PolarShape(val r0: Double, val harm: List<Harmonic>, val bank: Double = 0.0) {
+    /** d2r/dt2. */
+    fun radiusCurve(t: Double): Double { var s = 0.0; for (h in harm) s -= h.amp * h.k * h.k * sin(h.k * t + h.phase); return r0 * s }
     fun radius(t: Double): Double { var s = 1.0; for (h in harm) s += h.amp * sin(h.k * t + h.phase); return r0 * s }
     /** dr/dt. */
     fun radiusSlope(t: Double): Double { var s = 0.0; for (h in harm) s += h.amp * h.k * cos(h.k * t + h.phase); return r0 * s }
 }
 
 /** A hill or a gorge of a curved course: the angle of its middle round the origin (rad), half its length along the course (m), its height (m), and which. It follows the curve. */
-class PolarRelief(val center: Double, val half: Double, val height: Double, val gorge: Boolean)
+class PolarRelief(val center: Double, val half: Double, val height: Double, val gorge: Boolean,
+    /** A hill only: its top is this far (m) outward of the line (negative: inward), at most 38. */
+    val off: Double = 0.0)
 
 class CourseSpec(
     val name: String,
@@ -123,16 +127,22 @@ object PolarGround {
     fun rise(shape: PolarShape, feats: List<PolarRelief>, x: Double, z: Double): Double {
         val t = atan2(z, x); val r = shape.radius(t); val rp = shape.radiusSlope(t)
         val q = sqrt(r * r + rp * rp)
-        val al = abs((hypot(x, z) - r) * r / q)    // how far across the course, close enough to the true distance
+        val side = (hypot(x, z) - r) * r / q
+        val al = abs(side)    // how far across the course, close enough to the true distance
         if (al > ReliefPiece.RELIEF_REACH) return 0.0
         var g = 0.0
+        if (shape.bank > 0.0) {   // banked corners: the outer side of each bend is raised (not by the start line)
+            val w = ((r * r + 2 * rp * rp - r * shape.radiusCurve(t)) / (q * q * q) * 120.0).coerceIn(-1.0, 1.0)
+            val o = if (w < 0) -side else side
+            g += shape.bank * abs(w) * smooth(-18.0, 22.0, o) * (1 - smooth(40.0, 80.0, o)) * smooth(90.0, 170.0, abs(t) * q)
+        }
         for (f in feats) {
             var dt = t - f.center
             dt -= 2 * PI * floor((dt + PI) / (2 * PI))
             val a = abs(dt) * q                       // how far along it
             val len = f.half
             if (a >= len) continue
-            g += if (!f.gorge) f.height * (1 - smooth(ReliefPiece.HILL_CREST * len, len, a)) * (1 - smooth(ReliefPiece.HILL_FLAT, ReliefPiece.HILL_WIDE, al))
+            g += if (!f.gorge) f.height * (1 - smooth(ReliefPiece.HILL_CREST * len, len, a)) * (1 - smooth(ReliefPiece.HILL_FLAT, ReliefPiece.HILL_WIDE, abs(side - f.off)))
             else f.height * (1 - smooth(ReliefPiece.GORGE_CREST * len, len, a)) * smooth(ReliefPiece.BANK_FROM, ReliefPiece.BANK_TO, al) *
                 (1 - smooth(ReliefPiece.BANK_DOWN, ReliefPiece.BANK_END, al))
         }
@@ -174,74 +184,41 @@ object Courses {
     }
 
     val specs: List<CourseSpec> = listOf(
-        // 1: jumps in plenty, a hill to climb over and a gorge to run through, on a big rounded rectangle
-        CourseSpec("Jump Park",
-            corners = listOf(c(-380.0, -210.0, 100.0), c(380.0, -210.0, 100.0), c(380.0, 210.0, 100.0), c(-380.0, 210.0, 100.0)),
-            startAfter = 0, startOff = 130.0,
-            pads = doubleArrayOf(410.0, 790.0, 1290.0, 1700.0, 1895.0),
+        // 1: rolling forest
+        CourseSpec("Forest Loop", corners = emptyList(), startAfter = 0, startOff = 0.0,
+            polar = PolarShape(255.0, listOf(Harmonic(0.20, 2, 0.6), Harmonic(0.09, 3, 2.1), Harmonic(0.05, 5, 4.0))),
+            polarRelief = listOf(
+                PolarRelief(0.856, 119.0, 9.0, false, 24.0), PolarRelief(2.030, 108.0, 8.5, true), PolarRelief(2.855, 136.0, 10.0, false, -24.0),
+                PolarRelief(3.695, 187.0, 9.0, true), PolarRelief(4.516, 127.0, 8.0, false, 24.0), PolarRelief(5.313, 144.0, 9.5, true)),
+            ramps = listOf(RampSpec(150.0, lanes(-12.0, 0.0, 12.0)), RampSpec(595.0, lanes(-8.0, 8.0)), RampSpec(1140.0, lanes(0.0)), RampSpec(1500.0, lanes(-10.0, 10.0))),
+            ridges = listOf(RidgeSpec(395.0, false, big = true)),
+            pads = doubleArrayOf(100.0, 560.0, 1095.0, 1450.0)),
+        // 2: serpentine
+        CourseSpec("Wave Hopper", corners = emptyList(), startAfter = 0, startOff = 0.0,
+            polar = PolarShape(250.0, listOf(Harmonic(0.12, 4, 0.9), Harmonic(0.16, 2, 2.4), Harmonic(0.05, 6, 1.0)), bank = 5.0),
+            polarRelief = listOf(
+                PolarRelief(0.801, 85.0, 7.0, false), PolarRelief(1.771, 93.0, 7.5, false), PolarRelief(2.831, 85.0, 7.0, false),
+                PolarRelief(3.558, 85.0, 8.0, false), PolarRelief(4.430, 85.0, 7.0, false), PolarRelief(5.235, 93.0, 7.5, false)),
             ramps = listOf(
-                RampSpec(130.0, lanes(-13.0, 0.0, 13.0)), RampSpec(650.0, lanes(-9.0)), RampSpec(720.0, lanes(9.0)),
-                RampSpec(1360.0, lanes(-12.0, 0.0, 12.0)), RampSpec(1440.0, lanes(-12.0, 0.0, 12.0)),
-                RampSpec(1730.0, lanes(13.0)), RampSpec(1790.0, lanes(-13.0)), RampSpec(1850.0, lanes(13.0))),
-            reliefs = listOf(ReliefSpec(300.0, 80.0, 9.0, false), ReliefSpec(1130.0, 110.0, 9.0, true))),
-        // 2: a winding canyon with waterfalls, a gorge, a hill and jumps, on a kidney of a course
+                RampSpec(150.0, lanes(-12.0, 0.0, 12.0)), RampSpec(350.0, lanes(-8.0, 8.0)), RampSpec(610.0, lanes(-12.0, 0.0, 12.0)), RampSpec(880.0, lanes(0.0)),
+                RampSpec(1110.0, lanes(-8.0, 8.0)), RampSpec(1320.0, lanes(-12.0, 0.0, 12.0)), RampSpec(1505.0, lanes(-8.0, 8.0))),
+            pads = doubleArrayOf(115.0, 320.0, 580.0, 850.0, 1080.0, 1290.0)),
+        // 3: cave course
+        CourseSpec("Gorge Run", corners = emptyList(), startAfter = 0, startOff = 0.0,
+            polar = PolarShape(245.0, listOf(Harmonic(0.16, 3, 0.4), Harmonic(0.10, 2, 1.3), Harmonic(0.05, 4, 3.0))),
+            polarRelief = listOf(PolarRelief(0.797, 138.0, 9.5, true), PolarRelief(2.784, 187.0, 10.0, true), PolarRelief(4.697, 139.0, 10.0, true)),
+            ramps = listOf(RampSpec(362.0, lanes(-9.0, 9.0)), RampSpec(895.0, lanes(0.0)), RampSpec(1130.0, lanes(-9.0, 9.0))),
+            ridges = listOf(RidgeSpec(1020.0, false, big = true), RidgeSpec(1440.0, false, big = true)),
+            pads = doubleArrayOf(335.0, 870.0, 1105.0, 1500.0)),
+        // 4: mountain adventure
         CourseSpec("Canyon Run",
             corners = listOf(c(-430.0, -120.0, 90.0), c(-60.0, -270.0, 100.0), c(420.0, -170.0, 100.0), c(380.0, 160.0, 90.0), c(-20.0, 60.0, 100.0), c(-330.0, 230.0, 90.0)),
             startAfter = 0, startOff = 100.0,
             pads = doubleArrayOf(165.0, 580.0, 885.0, 1080.0, 1790.0),
             canyons = listOf(CanyonSpec(1, 245.0, 1.1, listOf(-25.0 to 1, 30.0 to -1))),
             ramps = listOf(RampSpec(110.0, lanes(-12.0, 12.0)), RampSpec(830.0, lanes(-13.0, 0.0, 13.0)), RampSpec(1820.0, lanes(-12.0, 12.0)), RampSpec(1885.0, lanes(0.0))),
-            reliefs = listOf(ReliefSpec(1210.0, 110.0, 8.5, true), ReliefSpec(1520.0, 80.0, 9.0, false))),
-        // 3: two tunnels through ridges (a waterfall over one mouth), two hills and a jump out into the open, on a hexagon
-        CourseSpec("Tunnel Ridge",
-            corners = listOf(c(-300.0, -250.0, 110.0), c(300.0, -250.0, 110.0), c(480.0, 0.0, 110.0), c(300.0, 250.0, 110.0), c(-300.0, 250.0, 110.0), c(-480.0, 0.0, 110.0)),
-            startAfter = 0, startOff = 100.0,
-            pads = doubleArrayOf(150.0, 560.0, 1200.0, 1995.0),
-            ridges = listOf(RidgeSpec(300.0, true), RidgeSpec(1450.0, false)),
-            ramps = listOf(RampSpec(1700.0, lanes(-12.0, 12.0)), RampSpec(1780.0, lanes(0.0))),
-            reliefs = listOf(ReliefSpec(577.0, 70.0, 8.5, false), ReliefSpec(888.0, 70.0, 10.0, false))),
-        // 4: a lake whose glass tube the course dives into, hills, a gorge and jumps, on a pentagon
-        CourseSpec("Lake Dive",
-            corners = listOf(c(-400.0, -90.0, 100.0), c(-40.0, -270.0, 110.0), c(400.0, -130.0, 100.0), c(330.0, 210.0, 100.0), c(-230.0, 230.0, 100.0)),
-            startAfter = 0, startOff = 100.0,
-            pads = doubleArrayOf(130.0, 290.0, 730.0, 1060.0, 1410.0),
-            lakes = listOf(LakeSpec(1235.0, 36.0)),
-            ramps = listOf(RampSpec(760.0, lanes(-13.0, 0.0, 13.0)), RampSpec(830.0, lanes(0.0))),
-            reliefs = listOf(ReliefSpec(403.0, 80.0, 9.0, false), ReliefSpec(1655.0, 90.0, 8.0, true))),
-        // 5-8: four curved courses (closed curves round the origin, the waves of their radius their own): hills, gorges, tunnels and jumps laid along them
-        // 5: the classic round, tuned: hills and gorges alternating, a tunnel on its one long straight, jump rows between them
-        CourseSpec("Forest Loop", corners = emptyList(), startAfter = 0, startOff = 0.0,
-            polar = PolarShape(255.0, listOf(Harmonic(0.20, 2, 0.6), Harmonic(0.09, 3, 2.1), Harmonic(0.05, 5, 4.0))),
-            polarRelief = listOf(
-                PolarRelief(0.856, 70.0, 9.0, false), PolarRelief(2.030, 95.0, 8.5, true), PolarRelief(2.855, 80.0, 10.0, false),
-                PolarRelief(3.695, 110.0, 9.0, true), PolarRelief(4.516, 75.0, 8.0, false), PolarRelief(5.313, 100.0, 9.5, true)),
-            ramps = listOf(RampSpec(150.0, lanes(-12.0, 0.0, 12.0)), RampSpec(595.0, lanes(-8.0, 8.0)), RampSpec(1140.0, lanes(0.0)), RampSpec(1500.0, lanes(-10.0, 10.0))),
-            ridges = listOf(RidgeSpec(395.0, false, big = true)),
-            pads = doubleArrayOf(100.0, 560.0, 1095.0, 1450.0)),
-        // 6: three lobes, three long gorges with a tunnel between each
-        CourseSpec("Gorge Run", corners = emptyList(), startAfter = 0, startOff = 0.0,
-            polar = PolarShape(245.0, listOf(Harmonic(0.16, 3, 0.4), Harmonic(0.10, 2, 1.3), Harmonic(0.05, 4, 3.0))),
-            polarRelief = listOf(PolarRelief(0.797, 90.0, 9.5, true), PolarRelief(2.784, 110.0, 10.0, true), PolarRelief(4.697, 110.0, 10.0, true)),
-            ramps = listOf(RampSpec(362.0, lanes(-9.0, 9.0)), RampSpec(895.0, lanes(0.0)), RampSpec(1130.0, lanes(-9.0, 9.0))),
-            ridges = listOf(RidgeSpec(490.0, false, big = true), RidgeSpec(1020.0, false, big = true), RidgeSpec(1440.0, false, big = true)),
-            pads = doubleArrayOf(335.0, 870.0, 1105.0, 1500.0)),
-        // 7: a wavy round, short steep hills for crests to fly off, jump rows between them
-        CourseSpec("Wave Hopper", corners = emptyList(), startAfter = 0, startOff = 0.0,
-            polar = PolarShape(250.0, listOf(Harmonic(0.12, 4, 0.9), Harmonic(0.16, 2, 2.4), Harmonic(0.05, 6, 1.0))),
-            polarRelief = listOf(
-                PolarRelief(0.801, 50.0, 7.0, false), PolarRelief(1.771, 55.0, 7.5, false), PolarRelief(2.831, 50.0, 7.0, false),
-                PolarRelief(3.558, 60.0, 8.0, true), PolarRelief(4.430, 50.0, 7.0, false), PolarRelief(5.235, 55.0, 7.5, false)),
-            ramps = listOf(
-                RampSpec(150.0, lanes(-12.0, 0.0, 12.0)), RampSpec(350.0, lanes(-8.0, 8.0)), RampSpec(610.0, lanes(-12.0, 0.0, 12.0)), RampSpec(880.0, lanes(0.0)),
-                RampSpec(1110.0, lanes(-8.0, 8.0)), RampSpec(1320.0, lanes(-12.0, 0.0, 12.0)), RampSpec(1505.0, lanes(-8.0, 8.0))),
-            pads = doubleArrayOf(115.0, 320.0, 580.0, 850.0, 1080.0, 1290.0)),
-        // 8: an egg with one long straight: two tunnels in a row on it, one more before it, hills and gorges round the rest
-        CourseSpec("Tunnel Drive", corners = emptyList(), startAfter = 0, startOff = 0.0,
-            polar = PolarShape(235.0, listOf(Harmonic(0.30, 2, 3.3), Harmonic(0.07, 3, 0.5), Harmonic(0.04, 5, 2.0))),
-            polarRelief = listOf(PolarRelief(1.025, 55.0, 8.5, false), PolarRelief(2.282, 90.0, 9.0, true), PolarRelief(4.944, 80.0, 8.0, false), PolarRelief(5.521, 60.0, 8.0, true)),
-            ramps = listOf(RampSpec(120.0, lanes(-10.0, 10.0)), RampSpec(700.0, lanes(0.0)), RampSpec(1130.0, lanes(-8.0, 8.0)), RampSpec(1395.0, lanes(0.0))),
-            ridges = listOf(RidgeSpec(335.0, false, big = true), RidgeSpec(850.0, false, big = true), RidgeSpec(1010.0, false, big = true)),
-            pads = doubleArrayOf(85.0, 640.0, 1100.0, 1330.0)),
+            lakes = listOf(LakeSpec(1190.0, 36.0)),
+            reliefs = listOf(ReliefSpec(1520.0, 80.0, 9.0, false))),
     )
 
     val count get() = specs.size
