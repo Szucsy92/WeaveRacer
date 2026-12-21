@@ -598,15 +598,6 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // Deepen the atmospheric veil: richer hues, lower luminance, less milky daylight.
         fog = floatArrayOf(fog[0] * .80f, fog[1] * .78f, fog[2] * .82f)
         sky = floatArrayOf(sky[0] * .88f, sky[1] * .86f, sky[2] * .92f)
-        // each course its own air: green forest, cold blue mountain, amber gorge, red canyon
-        if (com.weaveracer.game.sim.World.courseMode) {
-            val t = when (com.weaveracer.game.sim.RaceTrack.index) {
-                0 -> floatArrayOf(.86f, 1.12f, .88f); 1 -> floatArrayOf(.84f, .98f, 1.24f)
-                2 -> floatArrayOf(1.22f, .98f, .76f); else -> floatArrayOf(1.30f, .88f, .74f)
-            }
-            fog = FloatArray(3) { fog[it] * t[it] }
-            sky = FloatArray(3) { sky[it] * (1f + (t[it] - 1f) * .6f) }
-        }
         if (xmas) { fog = Palette.mix(fog, Palette.xmasFog, .32f); sky = Palette.mix(sky, Palette.xmasSky, .28f) }
         groundC = Palette.mix(fog, Palette.pursuer, red * .55f)
         // Ambient fill prevents crushed shadows without flattening the directional sunlight.

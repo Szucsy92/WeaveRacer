@@ -215,7 +215,7 @@ object Courses {
             pads = doubleArrayOf(165.0, 580.0, 885.0, 1080.0, 1790.0),
             canyons = listOf(CanyonSpec(1, 245.0, 1.1, listOf(-25.0 to 1, 30.0 to -1))),
             ramps = listOf(RampSpec(110.0, lanes(-12.0, 12.0)), RampSpec(830.0, lanes(-13.0, 0.0, 13.0)), RampSpec(1820.0, lanes(-12.0, 12.0)), RampSpec(1885.0, lanes(0.0))),
-            lakes = listOf(LakeSpec(975.0, 28.0), LakeSpec(1190.0, 36.0)),
+            lakes = listOf(LakeSpec(1190.0, 36.0)),
             reliefs = listOf(ReliefSpec(140.0, 45.0, 6.0, false), ReliefSpec(833.0, 68.0, 10.0, false), ReliefSpec(1520.0, 80.0, 12.0, false),
                 ReliefSpec(1848.0, 82.0, 10.0, false))),
     )
