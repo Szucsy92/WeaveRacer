@@ -812,6 +812,59 @@ private object TreeStore {
         if (x * x + z * z < 12 * 12) return null
         return Tree(x, z, 0.75 + hash(gx, gz, 3) * 0.9, "$gx:$gz")
     }
+
+    // 1.9.7: which cells keep their tree. The old rule (each cell on its own, hash(gx, gz) <= keep) put trunks at random, so some stood almost
+    // touching while other stretches were empty. Now every cell offers a tree with a mark, and a tree stays only if no tree of a lower mark stands
+    // within [spacing] m of it (Matern type II thinning). Every tree is at least [spacing] m from every other, the number stays what [keep] asks for
+    // (see [forestSpacing]), and it is still a pure function of the cells, so every phone has the same woods and the windows join without a seam.
+    private var spacing = -1.0
+    private val kept = HashMap<Long, Boolean>()
+
+    @Synchronized
+    fun survives(gx: Int, gz: Int, d: Double): Boolean {
+        if (d != spacing) { spacing = d; kept.clear() }
+        if (kept.size > 60000) kept.clear()
+        val key = (gx.toLong() shl 32) or (gz.toLong() and 0xFFFFFFFFL)
+        kept[key]?.let { return it }
+        val r = ceil(d / CELL).toInt()
+        val mark = hash(gx, gz, 9)
+        val x = gx * CELL + hash(gx, gz, 1) * CELL
+        val z = gz * CELL + hash(gx, gz, 2) * CELL
+        var ok = true
+        loop@ for (a in -r..r) for (b in -r..r) {
+            if (a == 0 && b == 0) continue
+            val nx = gx + a; val nz = gz + b
+            if (hash(nx, nz, 9) >= mark) continue
+            val x2 = nx * CELL + hash(nx, nz, 1) * CELL
+            val z2 = nz * CELL + hash(nx, nz, 2) * CELL
+            if (x2 * x2 + z2 * z2 < 12 * 12) continue   // (a tree the start's clearing removed stands nowhere: it keeps nobody off)
+            val dx = x - x2; val dz = z - z2
+            if (dx * dx + dz * dz < d * d) { ok = false; break@loop }
+        }
+        kept[key] = ok
+        return ok
+    }
+}
+
+private val SPACING_DENS = doubleArrayOf(0.857, 0.703, 0.52, 0.357, 0.254, 0.189)   // trees per cell the thinning leaves ...
+private val SPACING_DIST = doubleArrayOf(3.0, 4.0, 5.0, 6.0, 7.0, 8.0)             // ... when no two may be nearer than this (m), every cell offering one
+
+/**
+ * 1.9.7: the least distance (m) between two trunks in a forest of [keep] trees per cell (1 = a tree in every 6 m cell). Chosen so the thinning of
+ * TreeStore.survives leaves about [keep] trees per cell: the forest is as full as it was, only evenly spread (the number was measured, it falls as 1/d^2).
+ */
+fun forestSpacing(keep: Double): Double {
+    val k = keep.coerceAtLeast(0.005)
+    val n = SPACING_DENS.size
+    if (k >= SPACING_DENS[0]) return SPACING_DIST[0] * sqrt(SPACING_DENS[0] / k)
+    if (k <= SPACING_DENS[n - 1]) return min(40.0, SPACING_DIST[n - 1] * sqrt(SPACING_DENS[n - 1] / k))
+    for (i in 0 until n - 1) {
+        if (k <= SPACING_DENS[i] && k >= SPACING_DENS[i + 1]) {
+            val t = (SPACING_DENS[i] - k) / (SPACING_DENS[i] - SPACING_DENS[i + 1])
+            return SPACING_DIST[i] + t * (SPACING_DIST[i + 1] - SPACING_DIST[i])
+        }
+    }
+    return SPACING_DIST[n - 1]
 }
 
 /** [skipInner] >= 0 leaves out the cells within that many of the centre (the caller already has them). */
@@ -821,10 +874,11 @@ fun treesAround(cx: Int, cz: Int, keep: Double = 0.57, radius: Int = RADIUS, ski
     if (effectiveKeep <= 0.0) return emptyList()
     val side = 2 * radius + 1
     val trees = ArrayList<Tree>((side * side * effectiveKeep).toInt() + 16)
+    val spacing = forestSpacing(effectiveKeep)   // (1.9.7: no two trunks nearer than this)
     for (i in -radius..radius) for (j in -radius..radius) {
         if (i >= -skipInner && i <= skipInner && j >= -skipInner && j <= skipInner) continue
         val gx = cx + i; val gz = cz + j
-        if (hash(gx, gz) > effectiveKeep) continue
+        if (!TreeStore.survives(gx, gz, spacing)) continue
         trees += TreeStore.tree(gx, gz) ?: continue
     }
     return trees

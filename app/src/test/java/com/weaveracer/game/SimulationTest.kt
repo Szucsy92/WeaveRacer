@@ -17,6 +17,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.floor
 import kotlin.math.hypot
+import kotlin.math.min
 
 /** Pins the deterministic world math (hash, terrain, forest layout, secrets, gates, holes) and the run rules. */
 class SimulationTest {
@@ -38,34 +39,35 @@ class SimulationTest {
     }
 
     @Test fun forestLayoutIsStable() {
+        // 1.9.7: the same woods every time, about as many trees as the keep asks for, and no two trunks nearer than the spacing
         val t = treesAround(0, 0, 0.57)
-        assertEquals(426, t.size)
-        assertEquals("-13:-13", t.first().id)
-        assertEquals(-76.54528863787309, t.first().x, 1e-9)
-        assertEquals(0.9151145050220924, t.first().scale, 1e-12)
-        assertEquals("13:12", t.last().id)
+        val again = treesAround(0, 0, 0.57)
+        assertEquals(t.size, again.size)
+        for (k in t.indices) { assertEquals(t[k].id, again[k].id); assertEquals(t[k].x, again[k].x, 0.0) }
+        val cells = (2 * RADIUS + 1) * (2 * RADIUS + 1)
+        assertTrue("trees ${t.size} of ${cells * 0.57}", t.size > cells * 0.57 * 0.8 && t.size < cells * 0.57 * 1.2)
+        val d = forestSpacing(0.57)
+        var nearest = Double.MAX_VALUE
+        for (i in t.indices) for (j in i + 1 until t.size) nearest = min(nearest, hypot(t[i].x - t[j].x, t[i].z - t[j].z))
+        assertTrue("two trunks only $nearest m apart (spacing $d)", nearest >= d - 1e-9)
     }
 
-    /** The tree store hands out exactly the forest the plain formula gives, and the very same trees the second time (no garbage per cell border). */
-    @Test fun treeStoreMatchesTheFormulaAndReusesTrees() {
+    @Test fun treesStayApartAtEveryDensityAndTheForestKeepsItsCount() {
+        for (keep in listOf(0.12, 0.2, 0.57, 0.69)) {
+            val t = treesAround(-5, 9, keep)
+            val cells = (2 * RADIUS + 1) * (2 * RADIUS + 1)
+            assertTrue("keep $keep: ${t.size} trees of ${cells * keep}", t.size > cells * keep * 0.7 && t.size < cells * keep * 1.4)
+            val d = forestSpacing(keep)
+            var nearest = Double.MAX_VALUE
+            for (i in t.indices) for (j in i + 1 until t.size) nearest = min(nearest, hypot(t[i].x - t[j].x, t[i].z - t[j].z))
+            assertTrue("keep $keep: two trunks only $nearest m apart (spacing $d)", nearest >= d - 1e-9)
+        }
+    }
+
+    /** The tree store hands out the very same trees the second time (no garbage per cell border). */
+    @Test fun treeStoreReusesTrees() {
         for ((cx, cz, keep) in listOf(Triple(0, 0, 0.57), Triple(-7, 31, 0.75), Triple(1000, -2000, 0.66))) {
             val got = treesAround(cx, cz, keep)
-            val want = ArrayList<Tree>()
-            for (i in -RADIUS..RADIUS) for (j in -RADIUS..RADIUS) {
-                val gx = cx + i; val gz = cz + j
-                if (hash(gx, gz) > keep) continue
-                val x = gx * CELL + hash(gx, gz, 1) * CELL
-                val z = gz * CELL + hash(gx, gz, 2) * CELL
-                if (x * x + z * z < 12 * 12) continue
-                want += Tree(x, z, 0.75 + hash(gx, gz, 3) * 0.9, "$gx:$gz")
-            }
-            assertEquals(want.size, got.size)
-            for (k in want.indices) {
-                assertEquals(want[k].id, got[k].id)
-                assertEquals(want[k].x, got[k].x, 0.0)
-                assertEquals(want[k].z, got[k].z, 0.0)
-                assertEquals(want[k].scale, got[k].scale, 0.0)
-            }
             val again = treesAround(cx, cz, keep)
             assertEquals(got.size, again.size)
             // (the store is emptied whenever it is full; when that happened during these calls - it depends on what the tests before filled it with -
