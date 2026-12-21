@@ -4,11 +4,20 @@ import kotlin.math.*
 
 /** The Gorge Run's cave: [CaveHill] laid along the course between [S0] and S0 + [LEN]. Physics and mesh both come from here. */
 object Cave {
-    const val S0 = 430.0
-    const val LEN = 160.0
+    private class Site(val s0: Double, val hill: CaveHill)
+    /** Per course: the Gorge Run's great cave, and a short plain tunnel-cave on the Forest Loop. */
+    private val gorge = Site(430.0, CaveHill(0.0, 160.0, holes = listOf(RoofHole(100.0, -1.8, 9.0, 5.0), RoofHole(55.0, 1.5, 6.0, 4.5), RoofHole(135.0, 1.0, 6.0, 4.5)), apron = 30.0, kicker = 93.0, moreKickers = listOf(48.0, 128.0), side = true,
+        halls = listOf(RoofHole(72.0, 13.0, 11.0, 7.0), RoofHole(118.0, 12.0, 8.0, 6.0), RoofHole(45.0, 12.0, 10.0, 7.0), RoofHole(137.0, -11.0, 9.0, 6.0))))
+    private val forest = Site(760.0, CaveHill(0.0, 100.0, mouth = 6.0, crest = 6.5, wide = 0.8,
+        holes = listOf(RoofHole(55.0, 0.0, 6.0, 4.5)), halls = listOf(RoofHole(40.0, 11.0, 8.0, 5.0), RoofHole(70.0, -11.0, 8.0, 5.0))))
+    /** Canyon Run: a rock bridge on the hill's crest; through it below, or up the side ramp and over it. */
+    private val canyon = Site(1490.0, CaveHill(0.0, 60.0, mouth = 8.0, crest = 9.0, apron = 30.0, holes = listOf(RoofHole(34.0, -1.0, 7.0, 4.5))))
+    private val site get() = when (RaceTrack.index) { 0 -> forest; 3 -> canyon; else -> gorge }
+    val S0 get() = site.s0
+    val LEN get() = site.hill.s1
+    val hill get() = site.hill
     const val APRON = 30.0
-    val hill = CaveHill(0.0, LEN, holes = listOf(RoofHole(100.0, -1.8, 9.0, 5.0)), apron = APRON)
-    val active get() = World.courseMode && RaceTrack.index == 2
+    val active get() = World.courseMode && (RaceTrack.index == 2 || RaceTrack.index == 0 || RaceTrack.index == 3)
 
     /** (s along the cave, l right of the line), or null away from it. */
     fun local(x: Double, z: Double): Pair<Double, Double>? {
@@ -46,7 +55,7 @@ object Cave {
         val (s, l) = local(x, z) ?: return 0.0
         if (!hill.inCave(s, l) || y - groundHeight(x, z) >= hill.top(s, l) - CaveHill.STEP) return 0.0
         val mouth = (min(s, LEN - s) / 12.0).coerceIn(0.0, 1.0)
-        val sky = hill.holes.minOf { hypot((s - it.s) / it.rs, (l - it.l) / it.rl) }
+        val sky = (hill.holes.minOfOrNull { hypot((s - it.s) / it.rs, (l - it.l) / it.rl) } ?: 2.0)
         return mouth * (sky - 0.6).coerceIn(0.0, 1.0)
     }
 }

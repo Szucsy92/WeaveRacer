@@ -187,18 +187,14 @@ object Courses {
         // 1: rolling forest
         CourseSpec("Forest Loop", corners = emptyList(), startAfter = 0, startOff = 0.0,
             polar = PolarShape(255.0, listOf(Harmonic(0.20, 2, 0.6), Harmonic(0.09, 3, 2.1), Harmonic(0.05, 5, 4.0))),
-            polarRelief = listOf(
-                PolarRelief(0.856, 119.0, 9.0, false, 24.0), PolarRelief(2.030, 108.0, 8.5, true), PolarRelief(2.855, 136.0, 10.0, false, -24.0),
-                PolarRelief(3.695, 187.0, 9.0, true), PolarRelief(4.516, 127.0, 8.0, false, 24.0), PolarRelief(5.313, 144.0, 9.5, true)),
+            polarRelief = listOf(PolarRelief(0.856, 119.0, 11.5, false, 20.0), PolarRelief(2.03, 120.0, 10.5, true), PolarRelief(2.855, 150.0, 12.5, false, -20.0), PolarRelief(3.695, 187.0, 10.5, true), PolarRelief(4.516, 140.0, 11.0, false, 20.0), PolarRelief(5.313, 144.0, 10.5, true)),
             ramps = listOf(RampSpec(150.0, lanes(-12.0, 0.0, 12.0)), RampSpec(595.0, lanes(-8.0, 8.0)), RampSpec(1140.0, lanes(0.0)), RampSpec(1500.0, lanes(-10.0, 10.0))),
             ridges = listOf(RidgeSpec(395.0, false, big = true)),
             pads = doubleArrayOf(100.0, 560.0, 1095.0, 1450.0)),
         // 2: serpentine
         CourseSpec("Wave Hopper", corners = emptyList(), startAfter = 0, startOff = 0.0,
-            polar = PolarShape(250.0, listOf(Harmonic(0.12, 4, 0.9), Harmonic(0.16, 2, 2.4), Harmonic(0.05, 6, 1.0)), bank = 5.0),
-            polarRelief = listOf(
-                PolarRelief(0.801, 85.0, 7.0, false), PolarRelief(1.771, 93.0, 7.5, false), PolarRelief(2.831, 85.0, 7.0, false),
-                PolarRelief(3.558, 85.0, 8.0, false), PolarRelief(4.430, 85.0, 7.0, false), PolarRelief(5.235, 93.0, 7.5, false)),
+            polar = PolarShape(250.0, listOf(Harmonic(0.12, 4, 0.9), Harmonic(0.16, 2, 2.4), Harmonic(0.05, 6, 1.0)), bank = 7.0),
+            polarRelief = listOf(PolarRelief(0.801, 125.0, 10.0, false, 20.0), PolarRelief(1.771, 130.0, 11.5, false, -18.0), PolarRelief(2.831, 125.0, 9.0, false, 20.0), PolarRelief(3.558, 125.0, 12.0, false, -20.0), PolarRelief(4.43, 125.0, 9.5, false, 18.0), PolarRelief(5.235, 130.0, 11.0, false, -20.0)),
             ramps = listOf(
                 RampSpec(150.0, lanes(-12.0, 0.0, 12.0)), RampSpec(350.0, lanes(-8.0, 8.0)), RampSpec(610.0, lanes(-12.0, 0.0, 12.0)), RampSpec(880.0, lanes(0.0)),
                 RampSpec(1110.0, lanes(-8.0, 8.0)), RampSpec(1320.0, lanes(-12.0, 0.0, 12.0)), RampSpec(1505.0, lanes(-8.0, 8.0))),
@@ -206,7 +202,7 @@ object Courses {
         // 3: cave course
         CourseSpec("Gorge Run", corners = emptyList(), startAfter = 0, startOff = 0.0,
             polar = PolarShape(245.0, listOf(Harmonic(0.16, 3, 0.4), Harmonic(0.10, 2, 1.3), Harmonic(0.05, 4, 3.0))),
-            polarRelief = listOf(PolarRelief(0.797, 138.0, 9.5, true), PolarRelief(2.784, 187.0, 10.0, true), PolarRelief(4.697, 139.0, 10.0, true)),
+            polarRelief = listOf(PolarRelief(0.797, 138.0, 12.0, true), PolarRelief(2.784, 187.0, 12.5, true), PolarRelief(4.697, 139.0, 12.5, true)),
             ramps = listOf(RampSpec(362.0, lanes(-9.0, 9.0)), RampSpec(895.0, lanes(0.0)), RampSpec(1130.0, lanes(-9.0, 9.0))),
             ridges = listOf(RidgeSpec(1020.0, false, big = true), RidgeSpec(1440.0, false, big = true)),
             pads = doubleArrayOf(335.0, 870.0, 1105.0, 1500.0)),
@@ -218,7 +214,8 @@ object Courses {
             canyons = listOf(CanyonSpec(1, 245.0, 1.1, listOf(-25.0 to 1, 30.0 to -1))),
             ramps = listOf(RampSpec(110.0, lanes(-12.0, 12.0)), RampSpec(830.0, lanes(-13.0, 0.0, 13.0)), RampSpec(1820.0, lanes(-12.0, 12.0)), RampSpec(1885.0, lanes(0.0))),
             lakes = listOf(LakeSpec(1190.0, 36.0)),
-            reliefs = listOf(ReliefSpec(1520.0, 80.0, 9.0, false))),
+            reliefs = listOf(ReliefSpec(140.0, 45.0, 6.0, false), ReliefSpec(833.0, 68.0, 10.0, false), ReliefSpec(1520.0, 80.0, 12.0, false),
+                ReliefSpec(1848.0, 82.0, 10.0, false))),
     )
 
     val count get() = specs.size

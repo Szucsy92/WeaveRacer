@@ -32,7 +32,7 @@ object WorldGeo {
             p += x.toFloat(); p += y.toFloat(); p += z.toFloat(); want += wx.toFloat(); want += wy.toFloat(); want += wz.toFloat()
             return p.size / 3 - 1
         }
-        fun tri(a: Int, b: Int, c: Int) { idx += a; idx += b; idx += c }
+        fun tri(a: Int, b: Int, c: Int) { if (a != b && b != c && a != c) { idx += a; idx += b; idx += c } }
         fun quad(a: Int, b: Int, c: Int, d: Int) { tri(a, b, c); tri(a, c, d) }
 
         /** The mesh: smooth normals turned to their wanted side, and every triangle wound to face that side. */
@@ -96,12 +96,13 @@ object WorldGeo {
         val b = B()
         val h = Cave.hill
         val ss = if (far) 40 else 80; val ls = if (far) 32 else 64
-        fun at(s: Double, l: Double, y: Double, wy: Double): Int {
+        val seen = HashMap<List<Double>, Int>()
+        fun at(s: Double, l: Double, y: Double, wy: Double, ws: Double = 0.0, wl: Double = 0.0): Int {
             val i = RaceTrack.indexAt(Cave.S0 + s)
             val off = Cave.S0 + s - RaceTrack.along[i]
             val x = RaceTrack.xs[i] + RaceTrack.dxs[i] * off - RaceTrack.dzs[i] * l
             val z = RaceTrack.zs[i] + RaceTrack.dzs[i] * off + RaceTrack.dxs[i] * l
-            return b.v(x, groundHeight(x, z) + y, z, 0.0, wy, 0.0)
+            return seen.getOrPut(listOf(s, l, y, wy, ws, wl)) { b.v(x, groundHeight(x, z) + y, z, RaceTrack.dxs[i] * ws - RaceTrack.dzs[i] * wl, wy, RaceTrack.dzs[i] * ws + RaceTrack.dxs[i] * wl) }
         }
         val ds = Cave.LEN / ss; val dl = 96.0 / ls
         fun solid(i: Int, j: Int) = !h.inCave((i + .5) * ds, -48 + (j + .5) * dl)
@@ -109,23 +110,53 @@ object WorldGeo {
             val s0 = i * ds; val s1 = s0 + ds; val l0 = -48 + j * dl; val l1 = l0 + dl
             val sm = s0 + ds / 2; val lm = l0 + dl / 2
             val inside = !solid(i, j)
-            fun sheet(wy: Double, y: (Double, Double) -> Double) =
-                b.quad(at(s0, l0, y(s0, l0), wy), at(s1, l0, y(s1, l0), wy), at(s1, l1, y(s1, l1), wy), at(s0, l1, y(s0, l1), wy))
-            if (!(inside && h.open(sm, lm))) sheet(1.0) { s, l -> h.top(s, l) }
-            if (inside && !h.open(sm, lm)) sheet(-1.0) { s, l -> h.ceiling(s, l) }
-            // walls between the cave and the rock, cliffs at the two ends
-            fun wall(sa: Double, la: Double, sb: Double, lb: Double, hi: (Double, Double) -> Double) =
-                b.quad(at(sa, la, 0.0, 0.3), at(sb, lb, 0.0, 0.3), at(sb, lb, hi(sb, lb), 0.3), at(sa, la, hi(sa, la), 0.3))
-            if (inside && j > 0 && solid(i, j - 1)) wall(s0, l0, s1, l0) { s, l -> h.ceiling(s, l) }
-            if (inside && j < ls - 1 && solid(i, j + 1)) wall(s0, l1, s1, l1) { s, l -> h.ceiling(s, l) }
-            for ((edge, end) in listOf(0 to s0, ss - 1 to s1)) if (i == edge) {
-                if (!inside) wall(end, l0, end, l1) { s, l -> h.top(s, l) }
-                else b.quad(at(end, l0, h.ceiling(end, l0), 0.3), at(end, l1, h.ceiling(end, l1), 0.3), at(end, l1, h.top(end, l1), 0.3), at(end, l0, h.top(end, l0), 0.3))
+            // a corner inside the opening is pulled onto its contour; only a cell wholly inside is left out
+            val corners = listOf(s0 to l0, s1 to l0, s1 to l1, s0 to l1)
+            val cut = corners.all { h.open(it.first, it.second) }
+            fun snap(p: Pair<Double, Double>): Pair<Double, Double> {
+                val o = h.holes.firstOrNull { it.contains(p.first, p.second) } ?: return p
+                return o.rim(kotlin.math.atan2((p.second - o.l) / o.rl, (p.first - o.s) / o.rs))
             }
+            fun sheet(wy: Double, y: (Double, Double) -> Double) {
+                val v = corners.map { val (s, l) = snap(it); at(s, l, y(s, l), wy) }
+                b.quad(v[0], v[1], v[2], v[3])
+            }
+            if (!cut) sheet(1.0) { s, l -> h.top(s, l) }
+            if (inside && !cut) sheet(-1.0) { s, l -> h.ceiling(s, l) }
+            // walls between the cave and the rock, cliffs at the two ends
+            fun wall(sa: Double, la: Double, sb: Double, lb: Double, hi: (Double, Double) -> Double, ws: Double = 0.0, wl: Double = 0.0) =
+                b.quad(at(sa, la, 0.0, 0.0, ws, wl), at(sb, lb, 0.0, 0.0, ws, wl), at(sb, lb, hi(sb, lb), 0.0, ws, wl), at(sa, la, hi(sa, la), 0.0, ws, wl))
+            if (inside && j > 0 && solid(i, j - 1)) wall(s0, l0, s1, l0, { s, l -> h.ceiling(s, l) }, wl = 1.0)
+            if (inside && j < ls - 1 && solid(i, j + 1)) wall(s0, l1, s1, l1, { s, l -> h.ceiling(s, l) }, wl = -1.0)
+            for ((edge, end) in listOf(0 to s0, ss - 1 to s1)) if (i == edge) {
+                if (!inside) wall(end, l0, end, l1, { s, l -> h.top(s, l) }, ws = if (edge == 0) -1.0 else 1.0)
+                else {
+                    val out = if (edge == 0) -1.0 else 1.0
+                    b.quad(at(end, l0, h.ceiling(end, l0), 0.0, out), at(end, l1, h.ceiling(end, l1), 0.0, out), at(end, l1, h.top(end, l1), 0.0, out), at(end, l0, h.top(end, l0), 0.0, out))
+                }
+            }
+        }
+        // the rim of each opening: the rock's inner wall from the roof's top down to the ceiling
+        for (o in h.holes) for (k in 0 until 48) {
+            val (sa, la) = o.rim(2 * Math.PI * k / 48); val (sb, lb) = o.rim(2 * Math.PI * (k + 1) / 48)
+            fun rv(s: Double, l: Double, up: Boolean) = at(s, l, if (up) h.top(s, l) else h.ceiling(s, l), 0.0, o.s - s, o.l - l)
+            b.quad(rv(sa, la, true), rv(sb, lb, true), rv(sb, lb, false), rv(sa, la, false))
+        }
+        // the jump inside
+        for (lip in h.lips) for (i in 0 until 8) for (j in 0 until 13) {
+            val s0 = lip - 13.0 + 13.0 * i / 8; val s1 = lip - 13.0 + 13.0 * (i + 1) / 8
+            val l0 = -8.0 + j; val l1 = l0 + 1.0
+            b.quad(at(s0, l0, h.floor(s0, l0), 1.0), at(s1, l0, h.floor(s1, l0), 1.0), at(s1, l1, h.floor(s1, l1), 1.0), at(s0, l1, h.floor(s0, l1), 1.0))
+        }
+        // the halls' ledges
+        for (o in h.halls) for (i in 0 until 12) for (j in 0 until 12) {
+            val s0 = o.s + o.rs * (i - 6) / 7; val s1 = o.s + o.rs * (i - 5) / 7
+            val l0 = o.l + o.rl * (j - 6) / 7; val l1 = o.l + o.rl * (j - 5) / 7
+            if (h.inCave((s0 + s1) / 2, (l0 + l1) / 2)) b.quad(at(s0, l0, h.ledge(s0, l0) + 0.02, 1.0), at(s1, l0, h.ledge(s1, l0) + 0.02, 1.0), at(s1, l1, h.ledge(s1, l1) + 0.02, 1.0), at(s0, l1, h.ledge(s0, l1) + 0.02, 1.0))
         }
         // the ramp up to the roof
         val na = 10; val nl = 9
-        for (i in 0 until na) for (j in 0 until nl) {
+        if (h.apron > 0) for (i in 0 until na) for (j in 0 until nl) {
             val s0 = -Cave.APRON + Cave.APRON * i / na; val s1 = s0 + Cave.APRON / na - if (i == na - 1) 0.001 else 0.0
             val l0 = 9.0 + 2.0 * j; val l1 = l0 + 2.0
             b.quad(at(s0, l0, h.top(s0, l0), 1.0), at(s1, l0, h.top(s1, l0), 1.0), at(s1, l1, h.top(s1, l1), 1.0), at(s0, l1, h.top(s0, l1), 1.0))

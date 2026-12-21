@@ -913,6 +913,7 @@ class GameEngine(
 
     private var fallBack = 0.0; private var fallBackDone = false
     private var chaseY = 0.0; private var chaseSet = false   // the race camera's height (see raceCamera)
+    private var caveDrop = 0.0
     private var chaseBoom = CameraView.CHASE.back; private var boomSet = false   // how far behind the orb the race camera is now (see chaseReach)
     /** How far behind the orb the race camera is now (m): the renderer pushes the fog out by it (GameRenderer.racePush). */
     val cameraBack: Double get() = chaseBoom
@@ -1033,10 +1034,25 @@ class GameEngine(
         val goal = max(cap, max(podY + CHASE_MIN_UP, floorY))
         if (!chaseSet || goal < chaseY) { chaseY = goal; chaseSet = true } else chaseY += (goal - chaseY) * min(1.0, raw * 3.0)
         c.ey = max(chaseY, floorY) + hum + land
+        // never inside a cave's wall: the camera comes in towards the orb until it is free
+        for (k in 0 until 8) {
+            val (cs, cl) = com.weaveracer.game.sim.Cave.local(c.ex, c.ez) ?: break
+            val g = com.weaveracer.game.sim.groundHeight(c.ex, c.ez)
+            if (!com.weaveracer.game.sim.Cave.hill.blocked(cs, cl, podY - g, 0.5, 0.4)) break
+            c.ex += (s.x - c.ex) * 0.3; c.ez += (s.z - c.ez) * 0.3
+        }
         com.weaveracer.game.sim.Cave.local(c.ex, c.ez)?.let { (cs, cl) ->   // under the rock the camera stays below the roof
             val g = com.weaveracer.game.sim.groundHeight(c.ex, c.ez)
             c.ey = min(c.ey, g + com.weaveracer.game.sim.Cave.hill.headLimit(cs, cl, podY - g, 0.5))
         }
+        // already low before the mouth (the roof halfway to the orb counts too), and it rises back gently
+        var drop = 0.0
+        com.weaveracer.game.sim.Cave.local((c.ex + s.x) / 2, (c.ez + s.z) / 2)?.let { (cs, cl) ->
+            val g = com.weaveracer.game.sim.groundHeight((c.ex + s.x) / 2, (c.ez + s.z) / 2)
+            drop = max(0.0, c.ey - (g + com.weaveracer.game.sim.Cave.hill.headLimit(cs, cl, podY - g, 0.5)))
+        }
+        caveDrop = max(drop, caveDrop * max(0.0, 1.0 - raw * 3.0))
+        c.ey -= caveDrop
         c.tx = s.x - sin(vh) * 18; c.tz = s.z - cos(vh) * 18
         // the view tilts with the ground ahead (up a hill, down into a dip) and with the flight (nose up off a ramp, down to the landing)
         val ahead = World.surface(c.tx, c.tz, r.inTube, podY) - World.surface(s.x, s.z, r.inTube, podY)

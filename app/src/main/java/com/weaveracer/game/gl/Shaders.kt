@@ -228,6 +228,34 @@ uniform vec3 uHoleLens;   // the membrane's lens: the middle of the hole on scre
 // The other world exists only below the ground plane: while it is drawn (uClip.x > 0) everything of it that would come up above the plane
 // (what is below uClip.y before it is mirrored) is dropped.
 uniform vec2 uClip;
+// The cave (CaveLight): the sun reaches under the rock only through the openings (and at the mouths).
+uniform vec4 uCaveA[16], uCaveB[16], uHoleA[3], uHoleB[3];
+uniform vec3 uCaveC;
+// x: how far under the rock (0..1), y: the share of the sun that gets in
+vec2 caveSun(vec3 p, vec3 L) {
+  if (uCaveC.z <= 0.0 || distance(p.xz, uCaveC.xy) > uCaveC.z) return vec2(0.0, 1.0);
+  float under = 0.0;
+  for (int i = 0; i < 16; i++) {
+    vec4 a = uCaveA[i], b = uCaveB[i];
+    if (a.z <= 0.0 || p.y > a.w) continue;
+    vec2 d = b.xy - a.xy;
+    float t = clamp(dot(p.xz - a.xy, d) / max(dot(d, d), 0.001), 0.0, 1.0);
+    float in_ = 1.0 - smoothstep(a.z - 1.0, a.z + 0.5, distance(p.xz, a.xy + d * t));
+    under = max(under, in_ * (1.0 - mix(b.z, b.w, t)));
+  }
+  if (under <= 0.0) return vec2(0.0, 1.0);
+  float vis = 0.0;
+  for (int i = 0; i < 3; i++) {
+    vec4 h = uHoleA[i], f = uHoleB[i];
+    if (h.w <= 0.0 || p.y > h.z) continue;
+    vec2 q = p.xz + L.xz * ((h.z - p.y) / max(L.y, 0.2)) - h.xy;
+    vec2 e = vec2(dot(q, f.xy) / h.w, dot(q, vec2(-f.y, f.x)) / f.z);
+    float an = atan(e.y, e.x + 1e-5);
+    float r = 1.0 + 0.12 * sin(3.0 * an) + 0.07 * sin(5.0 * an + 1.0);
+    vis = max(vis, 1.0 - smoothstep(r - 0.18, r + 0.12, length(e)));
+  }
+  return vec2(under, mix(1.0, vis, under));
+}
 $SUN_GAP_FN
 #ifndef Q_SHADOW
 uniform float uShadowOn, uShadowK;   // no shadow map: they only gate the canopy light (pools, dimming under the foliage)
@@ -493,6 +521,11 @@ void main() {
   // between the trees. Keep foliage contrast unchanged to avoid washing out the canopy.
   if (uMode == 3) sh *= mix(0.90, 1.10, dap);
   else sh *= mix(0.6, 1.3, dap) * (uMode == 5 ? 0.7 : 1.0) + (uMode == 5 ? 0.3 : 0.0);
+  if (uMode != 5) {
+    vec2 cv = caveSun(vW, keyL);
+    sh *= cv.y; poolCore *= cv.y; poolHalo *= cv.y;
+    albedo *= 1.0 - 0.45 * cv.x * (1.0 - cv.y);   // the deep parts are darker
+  }
   if (uMode == 5) {
     // Foliage is translucent: wrapped diffuse on the lit side, and the light shining through leaves seen against it.
     vec3 leaf = albedo + vec3(.10, .22, .07) * 1.4;

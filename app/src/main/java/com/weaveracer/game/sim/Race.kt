@@ -676,6 +676,18 @@ private fun slideAlong(b: PodBody, nx: Double, nz: Double, sub: Double, keepSpee
 fun podWorld(b: PodBody, sub: Double, now: Double): Double {
     val r = b.race
     var hit = 0.0
+    // continuous check: a step that ends in the open but went through rock is taken back (pushOut sees only where it ends)
+    Cave.local(b.x, b.z)?.let { (ns, nl) ->
+        val px = b.x - r.vx * sub; val pz = b.z - r.vz * sub
+        val (s, l) = Cave.local(px, pz) ?: return@let
+        val feet = r.y - groundHeight(px, pz)
+        val v = hypot(r.vx, r.vz)
+        if (v > 1e-6 && !Cave.hill.blocked(s, l, feet, Cave.BODY) && !Cave.hill.blocked(ns, nl, feet, Cave.BODY) &&
+            !Cave.hill.passes(s, l, feet, ns, nl, feet, Cave.BODY)) {
+            b.x = px; b.z = pz
+            hit = slideAlong(b, -r.vx / v, -r.vz / v, sub)
+        }
+    }
     val push = World.pushOut(b.x, b.z, r.y, POD_RADIUS + POD_ROCK_MARGIN, r.inTube)
     if (push != null) {
         val (px, pz) = push

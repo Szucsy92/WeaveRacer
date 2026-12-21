@@ -804,6 +804,12 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             GL.glUniform2f(loc(p, "uTreeFade"), min(fogFar, fadeEnd - 3f), fadeEnd)
             u3(p, "uSky", sky); u3(p, "uGroundC", groundC); u1(p, "uHemi", hemi)
             u3(p, "uMoonDir", moonDirV[0], moonDirV[1], moonDirV[2])
+            CaveLight.update()
+            GL.glUniform3fv(loc(p, "uCaveC"), 1, CaveLight.bound, 0)
+            GL.glUniform4fv(loc(p, "uCaveA[0]"), CaveLight.SEGS, CaveLight.a, 0)
+            GL.glUniform4fv(loc(p, "uCaveB[0]"), CaveLight.SEGS, CaveLight.b, 0)
+            GL.glUniform4fv(loc(p, "uHoleA[0]"), 3, CaveLight.holeA, 0)
+            GL.glUniform4fv(loc(p, "uHoleB[0]"), 3, CaveLight.holeB, 0)
             u3(p, "uMoon", moonCol[0] * moonI, moonCol[1] * moonI, moonCol[2] * moonI)
             u3(p, "uLampPos", e.lampX.toFloat(), e.lampY.toFloat(), e.lampZ.toFloat()); u3(p, "uLampCol", Palette.lamp); u1(p, "uLampI", e.lampIntensity.toFloat() * lampDay); u1(p, "uLampSoft", feat.lampSoft)
             // Local lights (the nearest pickups) and the trunks that can block them were prepared once for this frame.
@@ -846,7 +852,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             GL.glUniform4f(loc(groundProg, "uCrPh"), crPh[0], crPh[1], crPh[2], crPh[3])
             GL.glUniform1f(loc(groundProg, "uCrR0"), crR0); GL.glUniform1f(loc(groundProg, "uCrBank"), crBank)
             GL.glUniform4fv(loc(groundProg, "uCrF[0]"), PolarGround.MAX_FEATURES, crF, 0)
-            material(groundProg, Palette.ground, mode = 3, rough = .95f, maps = true, ns = .5f)
+            material(groundProg, courseGround(), mode = 3, rough = .95f, maps = true, ns = .5f)
             bindMaps(floorTex, floorN, floorR)
             GL.glBindVertexArray(groundVao)
             GL.glDrawElements(GL.GL_TRIANGLES, groundIndexCount, GL.GL_UNSIGNED_SHORT, 0)   // the whole ground (chunk culling dropped: it let the gate rings show through)
@@ -1381,6 +1387,16 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private fun orbMesh(x: Double, y: Double, z: Double): Mesh {
         val d2 = distSq(x, y, z)
         return if (d2 < 20.0 * 20.0) orb else if (d2 < 55.0 * 55.0) orbMid else orbLo
+    }
+
+    /** Each course its own ground and rock: a tint over the palette's (Forest mossy, Wave sandy, Gorge slate, Canyon red). */
+    private val tints = arrayOf(floatArrayOf(.90f, 1.08f, .88f), floatArrayOf(1.14f, 1.04f, .82f), floatArrayOf(.88f, .95f, 1.12f), floatArrayOf(1.22f, .90f, .74f))
+    private val tinted = Palette.ground.copyOf()
+    private fun courseGround(): FloatArray {
+        if (!World.courseMode) return Palette.ground
+        val t = tints[RaceTrack.index.coerceIn(0, 3)]
+        for (i in tinted.indices) tinted[i] = Palette.ground[i] * (if (i < 3) t[i] else 1f)
+        return tinted
     }
 
     private fun uploadOne(mesh: Mesh, m: FloatArray) {
@@ -1956,16 +1972,17 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         if (com.weaveracer.game.sim.Cave.active) {   // two levels of detail, none far away
             val i = RaceTrack.indexAt(com.weaveracer.game.sim.Cave.S0 + com.weaveracer.game.sim.Cave.LEN / 2)
             val d = kotlin.math.hypot(s.x - RaceTrack.xs[i], s.z - RaceTrack.zs[i])
-            if (d < 150.0) near.add(com.weaveracer.game.sim.Cave) else if (d < 320.0) near.add("caveFar")
+            val h = com.weaveracer.game.sim.Cave.hill   // (keyed by the hill: each course its own mesh)
+            if (d < 150.0) near.add(h) else if (d < 320.0) near.add("far" to h)
         }
         val drop = worldMeshes.keys.filter { it !in near }
         for (k in drop) worldMeshes.remove(k)?.release()
         // 1.9.6: the hills and canyon walls are ground: the ground's own material and maps (their texture coordinates are the ground's, world x, z / 4.5)
-        material(litProg, Palette.ground, mode = 3, rough = .95f, maps = true, ns = .5f)
+        material(litProg, courseGround(), mode = 3, rough = .95f, maps = true, ns = .5f)
         bindMaps(floorTex, floorN, floorR)
         for (f in near) {
             if (f is Lake) continue
-            val m = worldMeshes.getOrPut(f) { Mesh(if (f === com.weaveracer.game.sim.Cave) WorldGeo.cave() else if (f == "caveFar") WorldGeo.cave(true) else if (f is Hill) WorldGeo.hill(f) else WorldGeo.canyon(f as Canyon), 1) }
+            val m = worldMeshes.getOrPut(f) { Mesh(if (f is com.weaveracer.game.sim.CaveHill) WorldGeo.cave() else if (f is Pair<*, *>) WorldGeo.cave(true) else if (f is Hill) WorldGeo.hill(f) else WorldGeo.canyon(f as Canyon), 1) }
             uploadOne(m, identity)
         }
     }
