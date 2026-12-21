@@ -23,6 +23,15 @@ class RoofHole(val s: Double, val l: Double, val rs: Double, val rl: Double) {
     fun rim(t: Double) = (s + rs * radius(t) * kotlin.math.cos(t)) to (l + rl * radius(t) * sin(t))
 }
 
+/** A side passage: a flat-floored way of half width [half] along the (s, l) points. */
+class Passage(val pts: List<Pair<Double, Double>>, val half: Double) {
+    fun contains(s: Double, l: Double) = pts.zipWithNext().any { (a, b) ->
+        val ds = b.first - a.first; val dl = b.second - a.second
+        val t = (((s - a.first) * ds + (l - a.second) * dl) / (ds * ds + dl * dl)).coerceIn(0.0, 1.0)
+        kotlin.math.hypot(s - a.first - ds * t, l - a.second - dl * t) < half + 0.35 * sin(s * 0.7 + l * 0.5)
+    }
+}
+
 class CaveHill(
     val s0: Double, val s1: Double,
     val mouth: Double = 6.0, val crest: Double = 7.0, val roof: Double = 1.2,
@@ -39,6 +48,7 @@ class CaveHill(
     val side: Boolean = false,
     /** Side halls off the main way (ragged ellipses), each with a low rock ledge for a floor. */
     val halls: List<RoofHole> = emptyList(),
+    val passages: List<Passage> = emptyList(),
 ) {
     private fun u(s: Double) = (s - s0) / (s1 - s0)
     private fun hall(s: Double): Double { val a = sin(PI * u(s).coerceIn(0.0, 1.0)); return a * a }
@@ -55,7 +65,7 @@ class CaveHill(
         if (s < s0 || s > s1) return false
         val d = l - centre(s)
         val half = if (d < 0) 8.0 + 4.0 * hall(s) + sin(s * 0.17) else 7.0 + 3.0 * hall(s) + sin(s * 0.29)
-        return abs(d) < half * wide + 0.5 * sin(s * 0.83) * sin(s * 0.47) || inSide(s, l) || halls.any { it.contains(s, l) }
+        return abs(d) < half * wide + 0.5 * sin(s * 0.83) * sin(s * 0.47) || inSide(s, l) || halls.any { it.contains(s, l) } || passages.any { it.contains(s, l) }
     }
     fun sideCentre(s: Double): Double { val a = sin(PI * ((u(s) - 0.15) / 0.7)); return centre(s) - 22.0 * a * a }
     private fun inSide(s: Double, l: Double) = side && u(s) > 0.15 && u(s) < 0.85 && abs(l - sideCentre(s)) < 3.5 + 0.5 * sin(s * 0.37)

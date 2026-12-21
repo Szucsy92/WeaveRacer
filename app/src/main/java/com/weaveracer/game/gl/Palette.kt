@@ -47,10 +47,10 @@ object Palette {
     val raceLeft = lin(0x2f8cff); val raceRight = lin(0xffa02a); val raceCore = lin(0xfff4e0)
     val raceLine = lin(0xf2f2f2); val racePad = lin(0xeaff40)
     /** The open world (0.3.0): rock, the lakes' water, the tube's glass and rings, the waterfalls' streaks and spray, the ramps' lights. */
-    val rock = lin(0x7c7a74); val water = lin(0x1c4b5a); val glass = lin(0xbfe8f0); val ringMetal = lin(0x30343a)
+    val rock = lin(0x7c7a74); val water = lin(0x1c619c); val glass = lin(0xbfe8f0); val ringMetal = lin(0x30343a)
     val fall = lin(0xd9eef5); val spray = lin(0xb4cdd6); val rampLight = lin(0xffc93a)
     /** Under the water (in a tube): the fog's colour. */
-    val deep = lin(0x0d3a48)
+    val deep = lin(0x0a4a7c)
 
     /** The pods' engine colours by grid slot (the player's own pod keeps raceExhaust): each rival is told apart by its glow. */
     /** The orb colours a player can pick (ui.OrbChoice), in linear light; the computer orbs and the other players use them too. */

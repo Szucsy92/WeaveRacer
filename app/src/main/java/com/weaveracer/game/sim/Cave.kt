@@ -7,9 +7,11 @@ object Cave {
     private class Site(val s0: Double, val hill: CaveHill)
     /** Per course: the Gorge Run's great cave, and a short plain tunnel-cave on the Forest Loop. */
     private val gorge = Site(430.0, CaveHill(0.0, 160.0, holes = listOf(RoofHole(100.0, -1.8, 9.0, 5.0), RoofHole(55.0, 1.5, 6.0, 4.5), RoofHole(135.0, 1.0, 6.0, 4.5)), apron = 30.0, kicker = 93.0, moreKickers = listOf(48.0, 128.0), side = true,
-        halls = listOf(RoofHole(72.0, 13.0, 11.0, 7.0), RoofHole(118.0, 12.0, 8.0, 6.0), RoofHole(45.0, 12.0, 10.0, 7.0), RoofHole(137.0, -11.0, 9.0, 6.0))))
+        halls = listOf(RoofHole(72.0, 13.0, 11.0, 7.0), RoofHole(118.0, 12.0, 8.0, 6.0), RoofHole(45.0, 12.0, 10.0, 7.0), RoofHole(137.0, -11.0, 9.0, 6.0)),
+        passages = listOf(Passage(listOf(30.0 to 8.0, 46.0 to 25.0, 108.0 to 25.0, 128.0 to 9.0), 3.8))))
     private val forest = Site(760.0, CaveHill(0.0, 100.0, mouth = 6.0, crest = 6.5, wide = 0.8,
-        holes = listOf(RoofHole(55.0, 0.0, 6.0, 4.5)), halls = listOf(RoofHole(40.0, 11.0, 8.0, 5.0), RoofHole(70.0, -11.0, 8.0, 5.0))))
+        holes = listOf(RoofHole(55.0, 0.0, 6.0, 4.5)), halls = listOf(RoofHole(40.0, 11.0, 8.0, 5.0), RoofHole(70.0, -11.0, 8.0, 5.0)),
+        passages = listOf(Passage(listOf(20.0 to -6.0, 35.0 to -20.0, 68.0 to -20.0, 82.0 to -6.0), 3.0))))
     /** Canyon Run: a rock bridge on the hill's crest; through it below, or up the side ramp and over it. */
     private val canyon = Site(1490.0, CaveHill(0.0, 60.0, mouth = 8.0, crest = 9.0, apron = 30.0, holes = listOf(RoofHole(34.0, -1.0, 7.0, 4.5))))
     private val site get() = when (RaceTrack.index) { 0 -> forest; 3 -> canyon; else -> gorge }

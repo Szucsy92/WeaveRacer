@@ -22,6 +22,7 @@ object Shaders {
     private val GROUND_FN = """
 uniform vec4 uRamp[16];   // foot x, z, rise direction x, z (0, 0: none)
 uniform vec4 uLake[4];    // middle x, z, radius (0: none), water level
+uniform vec4 uTube[4];    // that lake's tube: direction x, z, 1 if it has one
 uniform float uCourseOn;  // 1 in the course race: its own hills and gorges (sim/Courses.kt, ReliefPiece: keep them the same)
 uniform vec4 uRelA[${ReliefPiece.MAX}];   // a piece: middle x, z, direction dx, dz
 uniform vec4 uRelB[${ReliefPiece.MAX}];   // half length (0: none), height, 1 for a gorge, 0 for a hill
@@ -100,6 +101,13 @@ float gh(float x, float z) {
     if (u >= 1.0) continue;
     float t = clamp((1.0 - u) / 0.45, 0.0, 1.0);
     g -= (g - (k.w - ${LAKE_DEPTH})) * t * t * (3.0 - 2.0 * t);
+    // no ground at the glass tube: under the water the bed drops far below it, out of sight (drawing only; physics keeps the way)
+    vec4 d = uTube[i];
+    if (d.z > 0.5) {
+      vec2 q = vec2(x, z) - k.xy;
+      float across = abs(q.x * d.y - q.y * d.x);
+      g -= 40.0 * (1.0 - smoothstep(${TUBE_R} + 5.0, ${TUBE_R} + 13.0, across)) * smoothstep(0.5, 3.0, k.w - g);
+    }
   }
   return g;
 }
@@ -229,13 +237,14 @@ uniform vec3 uHoleLens;   // the membrane's lens: the middle of the hole on scre
 // (what is below uClip.y before it is mirrored) is dropped.
 uniform vec2 uClip;
 // The cave (CaveLight): the sun reaches under the rock only through the openings (and at the mouths).
-uniform vec4 uCaveA[16], uCaveB[16], uHoleA[3], uHoleB[3];
+uniform vec4 uCaveA[20], uCaveB[20], uHoleA[3], uHoleB[3];
 uniform vec3 uCaveC;
+uniform vec4 uWater[4];   // the lakes: middle x, z, radius (0: none), water level
 // x: how far under the rock (0..1), y: the share of the sun that gets in
 vec2 caveSun(vec3 p, vec3 L) {
   if (uCaveC.z <= 0.0 || distance(p.xz, uCaveC.xy) > uCaveC.z) return vec2(0.0, 1.0);
   float under = 0.0;
-  for (int i = 0; i < 16; i++) {
+  for (int i = 0; i < 20; i++) {
     vec4 a = uCaveA[i], b = uCaveB[i];
     if (a.z <= 0.0 || p.y > a.w) continue;
     vec2 d = b.xy - a.xy;
@@ -356,6 +365,14 @@ float gTreeFog = 0.0;
 vec3 finish(vec3 col, float depth) {
   float f = max(smoothstep(uFogNear, uFogFar, depth), gTreeFog) * uFogOn;
   col = mix(col, uFog, f);
+  // Everything under a lake's surface is blue: more with depth below it and with distance, all blue far down.
+  for (int i = 0; i < 4; i++) {
+    vec4 w = uWater[i];
+    float below = w.w - vW.y;
+    if (w.z <= 0.0 || below <= 0.05 || distance(vW.xz, w.xy) > w.z) continue;
+    float k = mix(0.3, 0.92, smoothstep(4.0, 30.0, distance(vW, uCam))) * smoothstep(0.05, 2.0, below);
+    col = mix(col, vec3(0.003, 0.068, 0.202), max(k, smoothstep(12.0, 22.0, below)));
+  }
   // Linear HDR target: keep highlights above 1 (the effect pass encodes). Fallback RGBA8 target: encode here.
   if (uEncode > 0.5) return linearToSrgb(clamp(col, 0.0, 1.0));
   return clamp(col, vec3(0.0), vec3(60000.0));
@@ -523,7 +540,14 @@ void main() {
   else sh *= mix(0.6, 1.3, dap) * (uMode == 5 ? 0.7 : 1.0) + (uMode == 5 ? 0.3 : 0.0);
   if (uMode != 5) {
     vec2 cv = caveSun(vW, keyL);
-    sh *= cv.y; poolCore *= cv.y; poolHalo *= cv.y;
+    float lit = cv.y;
+#ifdef Q_SHADOW
+    // where the shadow map reaches, the roof's real geometry casts the light through its openings; the computed one is for beyond it
+    vec4 cl = uLightVP0 * vec4(vW, 1.0);
+    vec3 cq = cl.xyz / cl.w * 0.5 + 0.5;
+    if (uShadowOn > 0.5 && cq.x > 0.01 && cq.x < 0.99 && cq.y > 0.01 && cq.y < 0.99 && cq.z < 1.0) lit = mix(lit, 1.0, uShadowK);
+#endif
+    sh *= lit; poolCore *= cv.y; poolHalo *= cv.y;
     albedo *= 1.0 - 0.45 * cv.x * (1.0 - cv.y);   // the deep parts are darker
   }
   if (uMode == 5) {

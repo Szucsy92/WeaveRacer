@@ -413,7 +413,7 @@ object World {
         val g = groundHeight(x, z)
         if (inTube) return g
         val cave = Cave.local(x, z)
-        val base = g + max(max(0.0, skinAt(x, z, y, g)), if (cave == null) 0.0 else Cave.hill.support(cave.first, cave.second, y - g))
+        val base = max(g + max(max(0.0, skinAt(x, z, y, g)), if (cave == null) 0.0 else Cave.hill.support(cave.first, cave.second, y - g)), Bridges.support(x, z, y))
         val k = waterAt(x, z) ?: return base
         return max(base, k.level)
     }
@@ -487,6 +487,7 @@ object World {
      */
     fun pushOut(x: Double, z: Double, y: Double, rad: Double, inTube: Boolean): Pair<Double, Double>? {
         Cave.push(x, z, y)?.let { return it }
+        Bridges.push(x, z, y)?.let { return it }
         val c = cellAt(x, z)
         for (r in c.ridges) hillPush(r.hill, x, z, y, rad)?.let { return it }
         for (cy in c.canyons) {
@@ -540,6 +541,7 @@ object World {
      */
     fun keeps(t: Tree): Boolean {
         val x = t.x; val z = t.z
+        if (Bridges.covers(x, z)) return false
         val cave = Cave.local(x, z)
         if (cave != null && cave.first > -Cave.APRON - 5 && cave.first < Cave.LEN + 10 && abs(cave.second) < 50) return false
         val c = cellAt(x, z)

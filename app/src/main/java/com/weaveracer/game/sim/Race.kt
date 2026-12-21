@@ -549,6 +549,14 @@ fun stepRace(s: Simulation, steering: Double, dt: Double) {
             val cs = RaceTrack.along[rr.index] - Cave.S0
             if (cs > -90 && cs < Cave.LEN) rv.lane = Cave.hill.centre(cs.coerceAtLeast(0.0)) + rv.lane.coerceIn(-4.0, 4.0)
         }
+        // the bridges: every third pilot takes the deck (lined up before its foot), the others pass clear of its abutments
+        val at = RaceTrack.along[rr.index]
+        Bridges.all.firstOrNull { at > it.s - it.len / 2 - 40.0 && at < it.s + it.len / 2 + 5.0 }?.let { br ->
+            val side = if (br.off < 0) -1.0 else 1.0
+            val clear = abs(br.off) - Bridge.HALF - 3.0
+            if (rv.spec.slot % 3 == 0) rv.lane = br.off
+            else if (rv.lane * side > clear) rv.lane = clear * side
+        }
         val ahead = 22.0 + 10 * skill; val gain = 1.7 + 0.8 * skill
         aiGather(s, rv)
         aiPlan(s, rv, ahead, gain, rv.lane, dt)
@@ -716,6 +724,8 @@ fun podWorld(b: PodBody, sub: Double, now: Double): Double {
         val lim = g + Cave.hill.headLimit(cs, cl, r.y - g, Cave.BODY)
         if (r.y > lim) { r.y = max(ground, lim); if (r.vy > 0) r.vy = 0.0 }
     }
+    val deck = Bridges.ceiling(b.x, b.z, r.y)
+    if (r.y > deck) { r.y = max(ground, deck); if (r.vy > 0) r.vy = 0.0 }
     return hit
 }
 

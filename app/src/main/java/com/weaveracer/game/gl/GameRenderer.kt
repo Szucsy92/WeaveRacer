@@ -243,7 +243,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private var diskMesh: Mesh? = null
     private var ringMesh: Mesh? = null
     private val identity = FloatArray(16).also { Matrix.setIdentityM(it, 0) }
-    private val rampU = FloatArray(64); private val lakeU = FloatArray(16)
+    private val rampU = FloatArray(64); private val lakeU = FloatArray(16); private val tubeU = FloatArray(16)
     private val relA = FloatArray(ReliefPiece.MAX * 4); private val relB = FloatArray(ReliefPiece.MAX * 4); private var relEpoch = -1
     private val crAmp = FloatArray(4); private val crK = FloatArray(4); private val crPh = FloatArray(4); private var crR0 = 0f
     private val crF = FloatArray(PolarGround.MAX_FEATURES * 4); private var polarOn = 0f; private var crBank = 0f
@@ -806,6 +806,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             u3(p, "uMoonDir", moonDirV[0], moonDirV[1], moonDirV[2])
             CaveLight.update()
             GL.glUniform3fv(loc(p, "uCaveC"), 1, CaveLight.bound, 0)
+            GL.glUniform4fv(loc(p, "uWater[0]"), 4, lakeU, 0)
             GL.glUniform4fv(loc(p, "uCaveA[0]"), CaveLight.SEGS, CaveLight.a, 0)
             GL.glUniform4fv(loc(p, "uCaveB[0]"), CaveLight.SEGS, CaveLight.b, 0)
             GL.glUniform4fv(loc(p, "uHoleA[0]"), 3, CaveLight.holeA, 0)
@@ -843,6 +844,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             worldUniforms(s)
             GL.glUniform4fv(loc(groundProg, "uRamp[0]"), 16, rampU, 0)
             GL.glUniform4fv(loc(groundProg, "uLake[0]"), 4, lakeU, 0)
+            GL.glUniform4fv(loc(groundProg, "uTube[0]"), 4, tubeU, 0)
             GL.glUniform1f(loc(groundProg, "uCourseOn"), if (World.courseMode) 1f else 0f)   // the course's own hills and gorges (ReliefPiece)
             GL.glUniform4fv(loc(groundProg, "uRelA[0]"), ReliefPiece.MAX, relA, 0)
             GL.glUniform4fv(loc(groundProg, "uRelB[0]"), ReliefPiece.MAX, relB, 0)
@@ -1369,6 +1371,11 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // (SUN_GAP_FN in Shaders.kt), the same for ground, trunks and the beams. The map only holds the solid parts.
         // Shadows (and so the light beams) do not follow the wind: the light stays fixed.
         GL.glUniform3f(loc(shadowProg, "uSway"), 0f, 0f, 0f)
+        // the cave's roof and the bridges cast real shadows (their vertices are in world space: no distance shrinking for them)
+        GL.glUniform2f(loc(shadowProg, "uFade"), 1e8f, 2e8f)
+        if (com.weaveracer.game.sim.Cave.active) worldMeshes[com.weaveracer.game.sim.Cave.hill]?.drawOne(identity)
+        for (br in Bridges.all) worldMeshes[br]?.drawOne(identity)
+        GL.glUniform2f(loc(shadowProg, "uFade"), SHADOW_FADE_START, SHADOW_FADE_END)
         for (i in BODY_KINDS.indices) {
             val kind = BODY_KINDS[i]
             shadowTreeBodies[i]?.draw(bufs[kind], shadowCounts[kind])
@@ -1398,6 +1405,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         for (i in tinted.indices) tinted[i] = Palette.ground[i] * (if (i < 3) t[i] else 1f)
         return tinted
     }
+
+    private data class FarBridge(val bridge: Bridge)
 
     private fun uploadOne(mesh: Mesh, m: FloatArray) {
         mesh.drawOne(m)
@@ -1950,15 +1959,16 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 }
             }
         }
-        if (!s.mode.pod) { if (featX < 1e8) { rampU.fill(0f); lakeU.fill(0f); featX = 1e9 }; return }
+        if (!s.mode.pod) { if (featX < 1e8) { rampU.fill(0f); lakeU.fill(0f); tubeU.fill(0f); featX = 1e9 }; return }
         if (hypot(s.x - featX, s.z - featZ) < 20.0) return
         featX = s.x; featZ = s.z
-        rampU.fill(0f); lakeU.fill(0f)
+        rampU.fill(0f); lakeU.fill(0f); tubeU.fill(0f)
         for ((i, r) in World.rampsNear(s.x, s.z, 170.0, 16).withIndex()) {
             rampU[i * 4] = r.x.toFloat(); rampU[i * 4 + 1] = r.z.toFloat(); rampU[i * 4 + 2] = r.dx.toFloat(); rampU[i * 4 + 3] = r.dz.toFloat()
         }
         for ((i, k) in World.lakesNear(s.x, s.z, 150.0, 4).withIndex()) {
             lakeU[i * 4] = k.x.toFloat(); lakeU[i * 4 + 1] = k.z.toFloat(); lakeU[i * 4 + 2] = k.r.toFloat(); lakeU[i * 4 + 3] = k.level.toFloat()
+            tubeU[i * 4] = k.dx.toFloat(); tubeU[i * 4 + 1] = k.dz.toFloat(); tubeU[i * 4 + 2] = if (k.tube) 1f else 0f
         }
     }
 
@@ -1975,6 +1985,10 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val h = com.weaveracer.game.sim.Cave.hill   // (keyed by the hill: each course its own mesh)
             if (d < 150.0) near.add(h) else if (d < 320.0) near.add("far" to h)
         }
+        for (br in Bridges.all) {
+            val d = kotlin.math.hypot(s.x - br.x, s.z - br.z)
+            if (d < 130.0) near.add(br) else if (d < 320.0) near.add(FarBridge(br))
+        }
         val drop = worldMeshes.keys.filter { it !in near }
         for (k in drop) worldMeshes.remove(k)?.release()
         // 1.9.6: the hills and canyon walls are ground: the ground's own material and maps (their texture coordinates are the ground's, world x, z / 4.5)
@@ -1982,7 +1996,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         bindMaps(floorTex, floorN, floorR)
         for (f in near) {
             if (f is Lake) continue
-            val m = worldMeshes.getOrPut(f) { Mesh(if (f is com.weaveracer.game.sim.CaveHill) WorldGeo.cave() else if (f is Pair<*, *>) WorldGeo.cave(true) else if (f is Hill) WorldGeo.hill(f) else WorldGeo.canyon(f as Canyon), 1) }
+            val m = worldMeshes.getOrPut(f) { Mesh(if (f is com.weaveracer.game.sim.CaveHill) WorldGeo.cave() else if (f is Pair<*, *>) WorldGeo.cave(true) else if (f is Bridge) WorldGeo.bridge(f) else if (f is FarBridge) WorldGeo.bridge(f.bridge, true) else if (f is Hill) WorldGeo.hill(f) else WorldGeo.canyon(f as Canyon), 1) }
             uploadOne(m, identity)
         }
     }

@@ -4,7 +4,7 @@ import com.weaveracer.game.sim.*
 
 /** The cave for the lit shader: capsules under the rock (A: x, z, half width, ceiling y; B: x, z, daylight at each end) and the openings. */
 object CaveLight {
-    const val SEGS = 16
+    const val SEGS = 20
     val a = FloatArray(SEGS * 4); val b = FloatArray(SEGS * 4)
     val holeA = FloatArray(12); val holeB = FloatArray(12)
     /** x, z, radius of the whole cave (radius 0: no cave). */
@@ -43,6 +43,7 @@ object CaveLight {
             val s0 = Cave.LEN * (0.15 + 0.175 * i); val s1 = s0 + Cave.LEN * 0.175
             seg(s0, h.sideCentre(s0), s1, h.sideCentre(s1), 4.0)
         }
+        for (p in h.passages.take(1)) for ((a0, a1) in p.pts.zipWithNext().take(3)) seg(a0.first, a0.second, a1.first, a1.second, p.half + 0.5)
         for (o in h.halls.take(4)) seg(o.s - (o.rs - o.rl), o.l, o.s + (o.rs - o.rl), o.l, o.rl)
         for ((i, o) in h.holes.take(3).withIndex()) {
             val (x, z) = world(o.s, o.l)

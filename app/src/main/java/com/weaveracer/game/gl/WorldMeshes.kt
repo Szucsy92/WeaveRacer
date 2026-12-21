@@ -91,6 +91,31 @@ object WorldGeo {
      * edge .. right foot). The skin covers the whole way where it is roofed and is cut out of it over the cutting, whose walls go down the
      * way's two edges; the arch lines the roofed part and the mouths' faces join it to the skin.
      */
+    /** A rock bridge: deck, parapets, ragged flanks and arched underside; each face its own strip, so the edges stay hard. */
+    fun bridge(br: Bridge, far: Boolean = false): MeshData {
+        val b = B()
+        val n = (br.len / (if (far) 6 else 2)).toInt()
+        fun section(u: Double): List<Pair<Double, Double>> {
+            val h = br.rise(u); val lo = br.under(u); val rim = h + 0.7 * minOf(1.0, h / 2.0); val w = Bridge.HALF
+            val rough = 0.45 * kotlin.math.sin(u * 0.9) * kotlin.math.sin(u * 0.37 + 1.0)
+            return listOf(-w - 0.4 - rough to lo, -w to rim, -w + 0.5 to rim, -w + 0.5 to h, w - 0.5 to h, w - 0.5 to rim, w to rim, w + 0.4 + rough to lo)
+        }
+        for (k in 0 until 8) {
+            val rows = (0..n).map { i ->
+                val u = -br.len / 2 + br.len * i / n
+                val sec = section(u); val a = sec[k]; val c = sec[(k + 1) % 8]
+                val nl = -(c.second - a.second); val ny = c.first - a.first
+                fun v(p: Pair<Double, Double>): Int {
+                    val x = br.x + br.dx * u - br.dz * p.first; val z = br.z + br.dz * u + br.dx * p.first
+                    return b.v(x, groundHeight(x, z) + p.second, z, -br.dz * nl, ny, br.dx * nl)
+                }
+                v(a) to v(c)
+            }
+            for (i in 0 until n) b.quad(rows[i].first, rows[i + 1].first, rows[i + 1].second, rows[i].second)
+        }
+        return b.build()
+    }
+
     /** The cave: the roof's top with the opening left out, the ceiling, and the walls and cliffs down to the ground. */
     fun cave(far: Boolean = false): MeshData {
         val b = B()
@@ -124,8 +149,15 @@ object WorldGeo {
             if (!cut) sheet(1.0) { s, l -> h.top(s, l) }
             if (inside && !cut) sheet(-1.0) { s, l -> h.ceiling(s, l) }
             // walls between the cave and the rock, cliffs at the two ends
-            fun wall(sa: Double, la: Double, sb: Double, lb: Double, hi: (Double, Double) -> Double, ws: Double = 0.0, wl: Double = 0.0) =
-                b.quad(at(sa, la, 0.0, 0.0, ws, wl), at(sb, lb, 0.0, 0.0, ws, wl), at(sb, lb, hi(sb, lb), 0.0, ws, wl), at(sa, la, hi(sa, la), 0.0, ws, wl))
+            fun wall(sa: Double, la: Double, sb: Double, lb: Double, hi: (Double, Double) -> Double, ws: Double = 0.0, wl: Double = 0.0) {
+                    val bands = if (far) 1 else 3
+                    fun p(sp: Double, lp: Double, k: Int): Int {
+                        val y = hi(sp, lp) * k / bands
+                        val deep = if (k == 0 || k == bands) 0.0 else wl * (0.35 + 0.35 * kotlin.math.sin(sp * 1.3 + k * 2.1))
+                        return at(sp, lp - deep, y, 0.0, ws, wl)
+                    }
+                    for (k in 0 until bands) b.quad(p(sa, la, k), p(sb, lb, k), p(sb, lb, k + 1), p(sa, la, k + 1))
+            }
             if (inside && j > 0 && solid(i, j - 1)) wall(s0, l0, s1, l0, { s, l -> h.ceiling(s, l) }, wl = 1.0)
             if (inside && j < ls - 1 && solid(i, j + 1)) wall(s0, l1, s1, l1, { s, l -> h.ceiling(s, l) }, wl = -1.0)
             for ((edge, end) in listOf(0 to s0, ss - 1 to s1)) if (i == edge) {
@@ -137,8 +169,9 @@ object WorldGeo {
             }
         }
         // the rim of each opening: the rock's inner wall from the roof's top down to the ceiling
-        for (o in h.holes) for (k in 0 until 48) {
-            val (sa, la) = o.rim(2 * Math.PI * k / 48); val (sb, lb) = o.rim(2 * Math.PI * (k + 1) / 48)
+        val rimN = if (far) 24 else 48
+        for (o in h.holes) for (k in 0 until rimN) {
+            val (sa, la) = o.rim(2 * Math.PI * k / rimN); val (sb, lb) = o.rim(2 * Math.PI * (k + 1) / rimN)
             fun rv(s: Double, l: Double, up: Boolean) = at(s, l, if (up) h.top(s, l) else h.ceiling(s, l), 0.0, o.s - s, o.l - l)
             b.quad(rv(sa, la, true), rv(sb, lb, true), rv(sb, lb, false), rv(sa, la, false))
         }

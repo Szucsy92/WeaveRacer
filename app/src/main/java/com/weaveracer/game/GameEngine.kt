@@ -1053,6 +1053,7 @@ class GameEngine(
         }
         caveDrop = max(drop, caveDrop * max(0.0, 1.0 - raw * 3.0))
         c.ey -= caveDrop
+        c.ey = min(c.ey, com.weaveracer.game.sim.Bridges.ceiling(c.ex, c.ez, podY) + 0.7)   // under a bridge it stays below the arch
         c.tx = s.x - sin(vh) * 18; c.tz = s.z - cos(vh) * 18
         // the view tilts with the ground ahead (up a hill, down into a dip) and with the flight (nose up off a ramp, down to the landing)
         val ahead = World.surface(c.tx, c.tz, r.inTube, podY) - World.surface(s.x, s.z, r.inTube, podY)
