@@ -551,9 +551,9 @@ fun stepRace(s: Simulation, steering: Double, dt: Double) {
         }
         // the bridges: every third pilot takes the deck (lined up before its foot), the others pass clear of its abutments
         val at = RaceTrack.along[rr.index]
-        Bridges.all.firstOrNull { at > it.s - it.len / 2 - 40.0 && at < it.s + it.len / 2 + 5.0 }?.let { br ->
+        Bridges.all.firstOrNull { !it.cross && at > it.s - it.len / 2 - 40.0 && at < it.s + it.len / 2 + 5.0 }?.let { br ->
             val side = if (br.off < 0) -1.0 else 1.0
-            val clear = abs(br.off) - Bridge.HALF - 3.0
+            val clear = abs(br.off) - 15.0
             if (rv.spec.slot % 3 == 0) rv.lane = br.off
             else if (rv.lane * side > clear) rv.lane = clear * side
         }

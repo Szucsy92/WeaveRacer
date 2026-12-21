@@ -465,7 +465,7 @@ fun groundHeight(x: Double, z: Double): Double {
     val w2 = sin(z * 0.23 - sin(x * 0.16) * 1.8) * cos(x * 0.19 + sin(z * 0.12) * 1.4)
     val w3 = sin((x + z) * 0.47 + sin(x * 0.3) * 1.2)
     // (Weave Racer: the open world's hills, ramps and lake basins on top, see World.height)
-    return World.height(x, z, (w1 * 1.15 + w2 * 0.55 + w3 * 0.35) * 0.3)
+    return World.height(x, z, (w1 * 1.15 + w2 * 0.55 + w3 * 0.35) * 0.3) - Bridges.chasm(x, z)
 }
 
 private fun fl(v: Double) = floor(v).toInt()

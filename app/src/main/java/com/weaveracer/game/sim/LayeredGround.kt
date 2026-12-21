@@ -25,7 +25,8 @@ class RoofHole(val s: Double, val l: Double, val rs: Double, val rl: Double) {
 
 /** A side passage: a flat-floored way of half width [half] along the (s, l) points. */
 class Passage(val pts: List<Pair<Double, Double>>, val half: Double) {
-    fun contains(s: Double, l: Double) = pts.zipWithNext().any { (a, b) ->
+    private val parts = pts.zipWithNext()
+    fun contains(s: Double, l: Double) = parts.any { (a, b) ->
         val ds = b.first - a.first; val dl = b.second - a.second
         val t = (((s - a.first) * ds + (l - a.second) * dl) / (ds * ds + dl * dl)).coerceIn(0.0, 1.0)
         kotlin.math.hypot(s - a.first - ds * t, l - a.second - dl * t) < half + 0.35 * sin(s * 0.7 + l * 0.5)
@@ -69,15 +70,19 @@ class CaveHill(
     }
     fun sideCentre(s: Double): Double { val a = sin(PI * ((u(s) - 0.15) / 0.7)); return centre(s) - 22.0 * a * a }
     private fun inSide(s: Double, l: Double) = side && u(s) > 0.15 && u(s) < 0.85 && abs(l - sideCentre(s)) < 3.5 + 0.5 * sin(s * 0.37)
-    fun ceiling(s: Double, l: Double) = min(top(s, l) - roof, mouth - roof + 2.0 * hall(s) + 0.6 * sin(s * 0.21 + l * 0.4) + 0.3 * sin(s * 0.9 + l * 0.7) * sin(s * 0.5 - l * 1.1))
+    fun ceiling(s: Double, l: Double) = min(top(s, l) - roof, mouth - roof + 2.0 * hall(s) + 0.6 * sin(s * 0.21 + l * 0.4) + 0.3 * sin(s * 0.9 + l * 0.7) * sin(s * 0.5 - l * 1.1)) - hanging(s, l)
+    private fun hanging(s: Double, l: Double): Double {
+        val a = max(0.0, sin(s * 0.55) * sin(l * 0.7 + s * 0.13))
+        return 1.2 * a * a * a * ReliefPiece.smooth(5.0, 8.0, abs(l - centre(s)))
+    }
     fun open(s: Double, l: Double) = holes.any { it.contains(s, l) }
 
     /** The cave's floor: flat, but for the curved jump whose lip (3 m) sends a pod of about 25 m/s or more out through the opening. */
     fun floor(s: Double, l: Double) = max(jump(s, l), ledge(s, l))
     /** A hall's ledge: 0.8 m high, with a slope all round that a pod rides up. */
     fun ledge(s: Double, l: Double) = halls.maxOfOrNull { 0.8 * (1 - ReliefPiece.smooth(0.3, 0.8, kotlin.math.hypot((s - it.s) / it.rs, (l - it.l) / it.rl))) } ?: 0.0
-    val lips get() = (listOf(kicker) + moreKickers).filter { it >= 0 }
-    private fun jump(s: Double, l: Double): Double = lips.maxOfOrNull { ramp(it, s, l) } ?: 0.0
+    val lips = (listOf(kicker) + moreKickers).filter { it >= 0 }
+    private fun jump(s: Double, l: Double): Double { var j = 0.0; for (i in lips.indices) j = max(j, ramp(lips[i], s, l)); return j }
     private fun ramp(kicker: Double, s: Double, l: Double): Double {
         if (kicker < 0 || s < kicker - 13.0 || s > kicker) return 0.0
         val k = (s - kicker + 13.0) / 13.0

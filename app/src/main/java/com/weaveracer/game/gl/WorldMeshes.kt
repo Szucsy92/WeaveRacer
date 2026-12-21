@@ -105,11 +105,17 @@ object WorldGeo {
                 val u = -br.len / 2 + br.len * i / n
                 val sec = section(u); val a = sec[k]; val c = sec[(k + 1) % 8]
                 val nl = -(c.second - a.second); val ny = c.first - a.first
-                fun v(p: Pair<Double, Double>): Int {
-                    val x = br.x + br.dx * u - br.dz * p.first; val z = br.z + br.dz * u + br.dx * p.first
-                    return b.v(x, groundHeight(x, z) + p.second, z, -br.dz * nl, ny, br.dx * nl)
+                val e = 0.25; val before = section(u - e); val after = section(u + e)
+                val turn = (br.bow(u + e) - br.bow(u - e)) / (2 * e)
+                fun v(p: Pair<Double, Double>, j: Int): Int {
+                    fun yAt(v: Double, h: Double) = Bridges.base(br.x + br.dx * v - br.dz * (p.first + br.bow(v)), br.z + br.dz * v + br.dx * (p.first + br.bow(v))) + h
+                    val slope = (yAt(u + e, after[j].second) - yAt(u - e, before[j].second)) / (2 * e)
+                    val nu = -(ny * slope + nl * turn)
+                    val across = p.first + br.bow(u)
+                    val x = br.x + br.dx * u - br.dz * across; val z = br.z + br.dz * u + br.dx * across
+                    return b.v(x, Bridges.base(x, z) + p.second, z, br.dx * nu - br.dz * nl, ny, br.dz * nu + br.dx * nl)
                 }
-                v(a) to v(c)
+                v(a, k) to v(c, (k + 1) % 8)
             }
             for (i in 0 until n) b.quad(rows[i].first, rows[i + 1].first, rows[i + 1].second, rows[i].second)
         }

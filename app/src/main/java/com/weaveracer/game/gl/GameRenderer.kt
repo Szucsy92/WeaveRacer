@@ -243,7 +243,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private var diskMesh: Mesh? = null
     private var ringMesh: Mesh? = null
     private val identity = FloatArray(16).also { Matrix.setIdentityM(it, 0) }
-    private val rampU = FloatArray(64); private val lakeU = FloatArray(16); private val tubeU = FloatArray(16)
+    private val rampU = FloatArray(64); private val lakeU = FloatArray(16); private val tubeU = FloatArray(16); private val chA = FloatArray(12); private val chB = FloatArray(12)
     private val relA = FloatArray(ReliefPiece.MAX * 4); private val relB = FloatArray(ReliefPiece.MAX * 4); private var relEpoch = -1
     private val crAmp = FloatArray(4); private val crK = FloatArray(4); private val crPh = FloatArray(4); private var crR0 = 0f
     private val crF = FloatArray(PolarGround.MAX_FEATURES * 4); private var polarOn = 0f; private var crBank = 0f
@@ -388,6 +388,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // stood still for a moment, the frames are paced to 30 fps (the render thread waits out the rest of the interval); the moment anything
         // moves (a panel animates, the run starts) the full rate is back. A run is never held back.
         val idle = engine.idleScreen && glassStill >= IDLE_AFTER_S
+        com.weaveracer.game.diag.FrameStats.frame(!idle, engine.runLog)
         if (idle != idleCap) idleCap = idle
         // The same 30 fps pacing holds a run on a device that cannot keep 60 even at its lightest (see Scaler.steady30): an even 30
         // looks smoother than a frame rate jumping between 40 and 55 (4.0.9). The screen is asked for 30 Hz too (GameView).
@@ -691,6 +692,10 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // water, in its tube, the fog is the water's blue and close.
         val tk = e.tunnelK.toFloat()
         if (tk > .001f) { lights *= 1f - .85f * tk; hemi *= 1f - .6f * tk; pp.shaftScale *= 1f - tk }
+        if (World.courseMode) {   // each course its own air: green wood, warm sand, cold slate, red dust
+            val m = moods[RaceTrack.index.coerceIn(0, 3)]
+            fog = FloatArray(3) { fog[it] * m[it] }; sky = FloatArray(3) { sky[it] * m[it] }
+        }
         val wk = e.underwaterK.toFloat()
         if (wk > .001f) {
             fog = Palette.mix(fog, Palette.deep, wk); sky = Palette.mix(sky, Palette.deep, wk)
@@ -845,6 +850,15 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             GL.glUniform4fv(loc(groundProg, "uRamp[0]"), 16, rampU, 0)
             GL.glUniform4fv(loc(groundProg, "uLake[0]"), 4, lakeU, 0)
             GL.glUniform4fv(loc(groundProg, "uTube[0]"), 4, tubeU, 0)
+            chA.fill(0f); chB.fill(0f)
+            var ch = 0
+            for (br in Bridges.all) if (!br.cross && ch < 3) {
+                chA[ch * 4] = br.x.toFloat(); chA[ch * 4 + 1] = br.z.toFloat(); chA[ch * 4 + 2] = br.dx.toFloat(); chA[ch * 4 + 3] = br.dz.toFloat()
+                chB[ch * 4] = br.len.toFloat(); chB[ch * 4 + 1] = br.bend.toFloat(); chB[ch * 4 + 3] = 1f
+                ch++
+            }
+            GL.glUniform4fv(loc(groundProg, "uChA[0]"), 3, chA, 0)
+            GL.glUniform4fv(loc(groundProg, "uChB[0]"), 3, chB, 0)
             GL.glUniform1f(loc(groundProg, "uCourseOn"), if (World.courseMode) 1f else 0f)   // the course's own hills and gorges (ReliefPiece)
             GL.glUniform4fv(loc(groundProg, "uRelA[0]"), ReliefPiece.MAX, relA, 0)
             GL.glUniform4fv(loc(groundProg, "uRelB[0]"), ReliefPiece.MAX, relB, 0)
@@ -1405,6 +1419,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         for (i in tinted.indices) tinted[i] = Palette.ground[i] * (if (i < 3) t[i] else 1f)
         return tinted
     }
+
+    private val moods = arrayOf(floatArrayOf(.85f, 1.12f, .92f), floatArrayOf(1.18f, 1.06f, .84f), floatArrayOf(.80f, .92f, 1.18f), floatArrayOf(1.30f, .94f, .76f))
 
     private data class FarBridge(val bridge: Bridge)
 

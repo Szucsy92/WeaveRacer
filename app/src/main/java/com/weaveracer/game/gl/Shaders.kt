@@ -22,6 +22,7 @@ object Shaders {
     // filled from World.rampsNear / lakesNear). The same formulas as sim/World.kt (hillHeight, rampRise, lakeBasin): keep them so.
     private val GROUND_FN = """
 uniform vec4 uRamp[16];   // foot x, z, rise direction x, z (0, 0: none)
+uniform vec4 uChA[3], uChB[3];   // the ravines under the side bridges: middle x, z, direction; length, bow, -, on
 uniform vec4 uLake[4];    // middle x, z, radius (0: none), water level
 uniform vec4 uTube[4];    // that lake's tube: direction x, z, 1 if it has one
 uniform float uCourseOn;  // 1 in the course race: its own hills and gorges (sim/Courses.kt, ReliefPiece: keep them the same)
@@ -95,6 +96,18 @@ float gh(float x, float z) {
     g += ${RAMP_H} * pow(u / ${RAMP_LEN}, 1.25) * side * side * (3.0 - 2.0 * side);
   }
   if (uCourseOn > 0.5) { g += courseRise(x, z); if (uPolarOn > 0.5) g += polarRise(x, z); }
+  float ravine = 0.0;
+  for (int i = 0; i < 3; i++) {
+    vec4 a = uChA[i], b = uChB[i];
+    if (b.w < 0.5) continue;
+    vec2 p = vec2(x, z) - a.xy;
+    float u = dot(p, a.zw);
+    if (abs(u) >= b.x * 0.35) continue;
+    float s = 2.0 * u / b.x;
+    float l = abs(p.y * a.z - p.x * a.w - b.y * max(0.0, 1.0 - s * s));
+    ravine = max(ravine, 9.0 * (1.0 - smoothstep(b.x * 0.15, b.x * 0.35, abs(u))) * (1.0 - smoothstep(7.0, 15.0, l)));
+  }
+  g -= ravine;
   for (int i = 0; i < 4; i++) {
     vec4 k = uLake[i];
     if (k.z <= 0.0) continue;
@@ -252,6 +265,7 @@ vec2 caveSun(vec3 p, vec3 L) {
     float t = clamp(dot(p.xz - a.xy, d) / max(dot(d, d), 0.001), 0.0, 1.0);
     float in_ = 1.0 - smoothstep(a.z - 1.0, a.z + 0.5, distance(p.xz, a.xy + d * t));
     under = max(under, in_ * (1.0 - mix(b.z, b.w, t)));
+    if (under > 0.99) break;
   }
   if (under <= 0.0) return vec2(0.0, 1.0);
   float vis = 0.0;

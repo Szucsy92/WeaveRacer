@@ -43,7 +43,8 @@ const val RAMP_H = 3.2
 const val LAKE_DEPTH = 11.0
 /** The glass tube across a lake: its radius, and how far from its axis a pod may go in it (m). */
 const val TUBE_R = 7.2
-const val TUBE_ROOM = 1.6
+const val TUBE_ROOM = 3.2
+const val TUBE_END = 14.0   // how far past its mouths the tube still holds a pod that is under the water level
 /** The tube's axis over the lake's floor (m): the tube is half buried in it (1.5.0; it was 3.0 and the pipe lay on the floor). */
 const val TUBE_AXIS = 2.6
 /** The hills the tube starts and ends in (1.5.0): the roofed part's half length, the cutting beyond it, the half width of the foot, the height, the way's half width and arch (m). */
@@ -424,12 +425,34 @@ object World {
      */
     fun tubeState(x: Double, z: Double, y: Double, was: Boolean): Boolean {
         for (k in cellAt(x, z).lakes) {
+            if (was && k.tube) {   // once in: held to the mouths, and beyond them until the ground is out of the water (no snap, no sinking)
+                val (u, l) = tubeLocal(k, x, z)
+                if (abs(l) < TUBE_R + 2.0 && u > -TUBE_END && u < k.tubeLen + TUBE_END && groundHeight(x, z) < k.level - 0.3) return true
+            }
             if (!inTubeWay(k, x, z)) continue
             val g = groundHeight(x, z)
             if (g >= k.level - 0.3) return y < k.level + 2.5   // the dry ends: in (on the ground at the mouth)
             return was                                       // under the water: as before (a pod on the water stays on it)
         }
         return false
+    }
+
+    /** The eye (x, y, z) of a pod at (px, pz), kept inside the glass it is in or behind: the same point when no tube is concerned. */
+    fun tubeEye(px: Double, pz: Double, inTube: Boolean, x: Double, y: Double, z: Double): Triple<Double, Double, Double> {
+        for (k in cellAt(px, pz).lakes) {
+            if (!k.tube) continue
+            val (pu, pl) = tubeLocal(k, px, pz)
+            val (u, l) = tubeLocal(k, x, z)
+            val near = abs(pl) < TUBE_ROOM + 1.0 && pu > -TUBE_END && pu < k.tubeLen + TUBE_END
+            val eyeIn = u > 0.0 && u < k.tubeLen && abs(l) < TUBE_R
+            if (!near || !(inTube || eyeIn)) continue
+            val cl = l.coerceIn(-TUBE_ROOM, TUBE_ROOM)
+            val nx = x + k.dz * (cl - l); val nz = z - k.dx * (cl - l)
+            val bed = groundHeight(nx, nz)
+            val top = bed + TUBE_AXIS + kotlin.math.sqrt(TUBE_R * TUBE_R - cl * cl) - 0.8
+            return Triple(nx, y.coerceIn(bed + 0.8, top), nz)
+        }
+        return Triple(x, y, z)
     }
 
     /** The camera at (x, y, z) is under a lake's water (in its tube): the lake, or null. */
@@ -486,6 +509,14 @@ object World {
      * back inside a hill's way or a tube's glass: (dx, dz), or null when it is free. The normal of the push is the direction of the hit.
      */
     fun pushOut(x: Double, z: Double, y: Double, rad: Double, inTube: Boolean): Pair<Double, Double>? {
+        if (inTube) for (k in cellAt(x, z).lakes) {
+            if (!k.tube) continue
+            val (u, l) = tubeLocal(k, x, z)
+            if (u > -TUBE_END && u < k.tubeLen + TUBE_END && abs(l) < TUBE_R + 2.0) {
+                if (abs(l) <= TUBE_ROOM) return null
+                val d = (TUBE_ROOM - abs(l)) * sign(l); return Pair(k.dz * d, -k.dx * d)
+            }
+        }
         Cave.push(x, z, y)?.let { return it }
         Bridges.push(x, z, y)?.let { return it }
         val c = cellAt(x, z)
@@ -504,13 +535,6 @@ object World {
         }
         for (k in c.lakes) {
             for (h in k.hills) hillPush(h, x, z, y, rad)?.let { return it }
-            if (inTube && k.tube) {
-                val (u, l) = tubeLocal(k, x, z)
-                val room = TUBE_ROOM
-                if (u in 0.0..k.tubeLen && abs(l) > room && groundHeight(x, z) < k.level - 0.3) {
-                    val d = (room - abs(l)) * sign(l); return Pair(k.dz * d, -k.dx * d)
-                }
-            }
         }
         return null
     }
