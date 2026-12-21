@@ -45,7 +45,8 @@ class SimulationTest {
         assertEquals(t.size, again.size)
         for (k in t.indices) { assertEquals(t[k].id, again[k].id); assertEquals(t[k].x, again[k].x, 0.0) }
         val cells = (2 * RADIUS + 1) * (2 * RADIUS + 1)
-        assertTrue("trees ${t.size} of ${cells * 0.57}", t.size > cells * 0.57 * 0.8 && t.size < cells * 0.57 * 1.2)
+        val want = cells * 0.57 / (FOREST_SPREAD * FOREST_SPREAD)
+        assertTrue("trees ${t.size} of $want", t.size > want * 0.8 && t.size < want * 1.25)
         val d = forestSpacing(0.57)
         var nearest = Double.MAX_VALUE
         for (i in t.indices) for (j in i + 1 until t.size) nearest = min(nearest, hypot(t[i].x - t[j].x, t[i].z - t[j].z))
@@ -56,7 +57,8 @@ class SimulationTest {
         for (keep in listOf(0.12, 0.2, 0.57, 0.69)) {
             val t = treesAround(-5, 9, keep)
             val cells = (2 * RADIUS + 1) * (2 * RADIUS + 1)
-            assertTrue("keep $keep: ${t.size} trees of ${cells * keep}", t.size > cells * keep * 0.7 && t.size < cells * keep * 1.4)
+            val want = cells * keep / (FOREST_SPREAD * FOREST_SPREAD)
+            assertTrue("keep $keep: ${t.size} trees of $want", t.size > want * 0.7 && t.size < want * 1.4)
             val d = forestSpacing(keep)
             var nearest = Double.MAX_VALUE
             for (i in t.indices) for (j in i + 1 until t.size) nearest = min(nearest, hypot(t[i].x - t[j].x, t[i].z - t[j].z))

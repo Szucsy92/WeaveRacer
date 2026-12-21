@@ -814,9 +814,11 @@ private object TreeStore {
     }
 
     // 1.9.7: which cells keep their tree. The old rule (each cell on its own, hash(gx, gz) <= keep) put trunks at random, so some stood almost
-    // touching while other stretches were empty. Now every cell offers a tree with a mark, and a tree stays only if no tree of a lower mark stands
-    // within [spacing] m of it (Matern type II thinning). Every tree is at least [spacing] m from every other, the number stays what [keep] asks for
-    // (see [forestSpacing]), and it is still a pure function of the cells, so every phone has the same woods and the windows join without a seam.
+    // touching while other stretches were empty. Now every cell offers a tree with a mark and the cells are taken in the order of their marks, as in
+    // random sequential packing: a tree stays unless a tree of a lower mark that itself stays is within [spacing] m of it (1.9.8: it first was only
+    // "unless any lower mark is near", which packs less and leaves the trees nearer). Every tree is at least [spacing] m from every other, the number
+    // follows [forestSpacing], and it is still a pure function of the cells (a mark only looks at lower marks, so it ends), so every phone has the
+    // same woods and the windows join without a seam.
     private var spacing = -1.0
     private val kept = HashMap<Long, Boolean>()
 
@@ -824,6 +826,10 @@ private object TreeStore {
     fun survives(gx: Int, gz: Int, d: Double): Boolean {
         if (d != spacing) { spacing = d; kept.clear() }
         if (kept.size > 60000) kept.clear()
+        return stays(gx, gz, d)
+    }
+
+    private fun stays(gx: Int, gz: Int, d: Double): Boolean {
         val key = (gx.toLong() shl 32) or (gz.toLong() and 0xFFFFFFFFL)
         kept[key]?.let { return it }
         val r = ceil(d / CELL).toInt()
@@ -839,21 +845,21 @@ private object TreeStore {
             val z2 = nz * CELL + hash(nx, nz, 2) * CELL
             if (x2 * x2 + z2 * z2 < 12 * 12) continue   // (a tree the start's clearing removed stands nowhere: it keeps nobody off)
             val dx = x - x2; val dz = z - z2
-            if (dx * dx + dz * dz < d * d) { ok = false; break@loop }
+            if (dx * dx + dz * dz < d * d && stays(nx, nz, d)) { ok = false; break@loop }
         }
         kept[key] = ok
         return ok
     }
 }
 
-private val SPACING_DENS = doubleArrayOf(0.857, 0.703, 0.52, 0.357, 0.254, 0.189)   // trees per cell the thinning leaves ...
-private val SPACING_DIST = doubleArrayOf(3.0, 4.0, 5.0, 6.0, 7.0, 8.0)             // ... when no two may be nearer than this (m), every cell offering one
+private val SPACING_DENS = doubleArrayOf(0.861, 0.723, 0.57, 0.446, 0.351, 0.281, 0.193, 0.139, 0.082)   // trees per cell the packing leaves ...
+private val SPACING_DIST = doubleArrayOf(3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 10.0, 12.0, 16.0)                 // ... when no two may be nearer than this (m), every cell offering one
 
-/**
- * 1.9.7: the least distance (m) between two trunks in a forest of [keep] trees per cell (1 = a tree in every 6 m cell). Chosen so the thinning of
- * TreeStore.survives leaves about [keep] trees per cell: the forest is as full as it was, only evenly spread (the number was measured, it falls as 1/d^2).
- */
-fun forestSpacing(keep: Double): Double {
+/** 1.9.8: the forest is spread this much wider than the count alone asks for (the distances x this, so about 1 / this^2 of the trees): the woods are airier. */
+const val FOREST_SPREAD = 1.15
+
+/** The spacing (m) at which the packing leaves [keep] trees per cell (measured; it falls as 1/d^2). */
+fun forestBaseSpacing(keep: Double): Double {
     val k = keep.coerceAtLeast(0.005)
     val n = SPACING_DENS.size
     if (k >= SPACING_DENS[0]) return SPACING_DIST[0] * sqrt(SPACING_DENS[0] / k)
@@ -866,6 +872,12 @@ fun forestSpacing(keep: Double): Double {
     }
     return SPACING_DIST[n - 1]
 }
+
+/**
+ * The least distance (m) between two trunks in a forest of [keep] trees per cell (1 = a tree in every 6 m cell): the spacing that leaves [keep] trees,
+ * widened by [FOREST_SPREAD], so there are somewhat fewer trees than [keep] and each stands further from the next.
+ */
+fun forestSpacing(keep: Double): Double = min(48.0, forestBaseSpacing(keep) * FOREST_SPREAD)
 
 /** [skipInner] >= 0 leaves out the cells within that many of the centre (the caller already has them). */
 fun treesAround(cx: Int, cz: Int, keep: Double = 0.57, radius: Int = RADIUS, skipInner: Int = -1): List<Tree> {
