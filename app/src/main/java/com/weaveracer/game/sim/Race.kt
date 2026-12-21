@@ -727,6 +727,10 @@ fun podWorld(b: PodBody, sub: Double, now: Double): Double {
     }
     val deck = Bridges.ceiling(b.x, b.z, r.y)
     if (r.y > deck) { r.y = max(ground, deck); if (r.vy > 0) r.vy = 0.0 }
+    if (r.inTube) {   // (2.1.0: the glass is a roof too: a pod that comes off the bank or a mouth's rise in a tube cannot leave it upwards)
+        val roof = World.tubeCeiling(b.x, b.z)
+        if (r.y > roof) { r.y = max(ground, roof); if (r.vy > 0) r.vy = 0.0 }
+    }
     return hit
 }
 

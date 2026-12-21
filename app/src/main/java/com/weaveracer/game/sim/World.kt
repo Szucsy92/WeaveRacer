@@ -39,21 +39,25 @@ const val RAMP_HALF = 9.0
 /** How wide (m) a ramp's side shoulder is: it falls from the full rise to nothing over this (was 1.2; scaled with the width). */
 const val RAMP_EDGE = 2.4
 const val RAMP_H = 3.2
-/** A lake's basin: how deep its bottom is under the water (m). */
-const val LAKE_DEPTH = 11.0
-/** The glass tube across a lake: its radius, and how far from its axis a pod may go in it (m). */
-const val TUBE_R = 7.2
-const val TUBE_ROOM = 3.2
+/** A lake's basin: how deep its bottom is under the water (m). (2.1.0: 33 m, three times the 11 m it was) */
+const val LAKE_DEPTH = 33.0
+/** (2.1.0) The share of the lake's radius the bank takes to fall to the bottom: all of it, so three times the depth is not three times the slope (it was 0.45). */
+const val LAKE_BANK = 1.0
+/** The glass tube across a lake: its radius, and how far from its axis a pod may go in it (m). (2.1.0: twice as wide, it was 7.2 and 3.2) */
+const val TUBE_R = 14.4
+const val TUBE_ROOM = 6.4
 const val TUBE_END = 14.0   // how far past its mouths the tube still holds a pod that is under the water level
-/** The tube's axis over the lake's floor (m): the tube is half buried in it (1.5.0; it was 3.0 and the pipe lay on the floor). */
-const val TUBE_AXIS = 2.6
+/** The tube's axis over the lake's floor (m): the tube is half buried in it (1.5.0; it was 3.0 and the pipe lay on the floor). 2.1.0: twice as high, with the tube. */
+const val TUBE_AXIS = 5.2
+/** (2.1.0) How far under the glass's inner top (m) a pod's floor may rise: it cannot jump out of the tube through the roof. */
+const val TUBE_HEAD = 2.4
 /** The hills the tube starts and ends in (1.5.0): the roofed part's half length, the cutting beyond it, the half width of the foot, the height, the way's half width and arch (m). */
-const val TUBE_HILL_HALF = 4.0
+const val TUBE_HILL_HALF = 8.0
 const val TUBE_HILL_CUT = 20.0
-const val TUBE_HILL_WIDE = 30.0
-const val TUBE_HILL_H = 15.0
-const val TUBE_WAY = 7.8
-const val TUBE_ARCH = 10.4
+const val TUBE_HILL_WIDE = 45.0
+const val TUBE_HILL_H = 30.0
+const val TUBE_WAY = 15.6
+const val TUBE_ARCH = 20.8
 /** A ridge's hill (1.5.0): the length of its tunnel, the half width of its foot, its height, the cutting leading to each portal; the tunnel's half width and height (m). */
 const val RIDGE_LEN = 64.0
 const val RIDGE_HALF = 40.0
@@ -97,7 +101,7 @@ class Lake(val x: Double, val z: Double, val r: Double, val level: Double, val t
     val ax get() = x - dx * (r + 6); val az get() = z - dz * (r + 6)
     /** The two hills the tube starts and ends in (1.5.0): its first and last 8 m are their tunnels, so it is dug into the shore's foot. */
     val hills: List<Hill> = if (!tube) emptyList() else listOf(TUBE_HILL_HALF, 2 * r + 12 - TUBE_HILL_HALF).map { u ->
-        Hill(x - dx * (r + 6) + dx * u, z - dz * (r + 6) + dz * u, dx, dz, TUBE_HILL_HALF, TUBE_HILL_CUT, TUBE_HILL_WIDE, TUBE_HILL_H, TUBE_WAY, TUBE_ARCH, 14.0)
+        Hill(x - dx * (r + 6) + dx * u, z - dz * (r + 6) + dz * u, dx, dz, TUBE_HILL_HALF, TUBE_HILL_CUT, TUBE_HILL_WIDE, TUBE_HILL_H, TUBE_WAY, TUBE_ARCH, 20.0)
     }
 }
 
@@ -294,7 +298,7 @@ object World {
     fun lakeBasin(k: Lake, x: Double, z: Double, g: Double): Double {
         val u = hypot(x - k.x, z - k.z) / k.r
         if (u >= 1) return g
-        val t = ((1 - u) / 0.45).coerceIn(0.0, 1.0)
+        val t = ((1 - u) / LAKE_BANK).coerceIn(0.0, 1.0)
         val bowl = t * t * (3 - 2 * t)
         return g - (g - (k.level - LAKE_DEPTH)) * bowl
     }
@@ -431,7 +435,8 @@ object World {
             }
             if (!inTubeWay(k, x, z)) continue
             val g = groundHeight(x, z)
-            if (g >= k.level - 0.3) return y < k.level + 2.5   // the dry ends: in (on the ground at the mouth)
+            // the dry ends: in while the pod is down in the way (under the hill's roof), out on the roof (2.1.0: by the ground under it, not by the water's level, which a mouth on a rise could miss)
+            if (g >= k.level - 0.3) return y < g + TUBE_ARCH - ROOF_LAYER
             return was                                       // under the water: as before (a pod on the water stays on it)
         }
         return false
@@ -449,10 +454,26 @@ object World {
             val cl = l.coerceIn(-TUBE_ROOM, TUBE_ROOM)
             val nx = x + k.dz * (cl - l); val nz = z - k.dx * (cl - l)
             val bed = groundHeight(nx, nz)
-            val top = bed + TUBE_AXIS + kotlin.math.sqrt(TUBE_R * TUBE_R - cl * cl) - 0.8
+            val top = bed + TUBE_AXIS + kotlin.math.sqrt(TUBE_R * TUBE_R - cl * cl) - 1.6
             return Triple(nx, y.coerceIn(bed + 0.8, top), nz)
         }
         return Triple(x, y, z)
+    }
+
+    /**
+     * (2.1.0) How high a pod's floor may be at (x, z) in a tube: under the glass's inner top, [TUBE_HEAD] below it, where the pod is on the
+     * tube's way. Over the roofed ends it is the hill's way. Everywhere else no limit (+infinity).
+     */
+    fun tubeCeiling(x: Double, z: Double): Double {
+        for (k in cellAt(x, z).lakes) {
+            if (!k.tube) continue
+            val (u, l) = tubeLocal(k, x, z)
+            if (u < 0.0 || u > k.tubeLen || abs(l) >= TUBE_R) continue
+            val ax = k.ax + k.dx * u; val az = k.az + k.dz * u
+            val axisY = groundHeight(ax, az) + TUBE_AXIS
+            return axisY + kotlin.math.sqrt(TUBE_R * TUBE_R - l * l) - TUBE_HEAD
+        }
+        return Double.POSITIVE_INFINITY
     }
 
     /** The camera at (x, y, z) is under a lake's water (in its tube): the lake, or null. */

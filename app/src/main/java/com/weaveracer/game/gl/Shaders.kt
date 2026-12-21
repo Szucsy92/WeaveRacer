@@ -9,6 +9,7 @@ import com.weaveracer.game.sim.TUBE_R
 import com.weaveracer.game.sim.PolarGround
 import com.weaveracer.game.sim.ReliefPiece
 import com.weaveracer.game.sim.LAKE_DEPTH
+import com.weaveracer.game.sim.LAKE_BANK
 import com.weaveracer.game.sim.RAMP_EDGE
 import com.weaveracer.game.sim.RAMP_H
 import com.weaveracer.game.sim.RAMP_HALF
@@ -113,15 +114,9 @@ float gh(float x, float z) {
     if (k.z <= 0.0) continue;
     float u = length(vec2(x, z) - k.xy) / k.z;
     if (u >= 1.0) continue;
-    float t = clamp((1.0 - u) / 0.45, 0.0, 1.0);
+    float t = clamp((1.0 - u) / ${LAKE_BANK}, 0.0, 1.0);
     g -= (g - (k.w - ${LAKE_DEPTH})) * t * t * (3.0 - 2.0 * t);
-    // no ground at the glass tube: under the water the bed drops far below it, out of sight (drawing only; physics keeps the way)
-    vec4 d = uTube[i];
-    if (d.z > 0.5) {
-      vec2 q = vec2(x, z) - k.xy;
-      float across = abs(q.x * d.y - q.y * d.x);
-      g -= 40.0 * (1.0 - smoothstep(${TUBE_R} + 5.0, ${TUBE_R} + 13.0, across)) * smoothstep(0.5, 3.0, k.w - g);
-    }
+    // (2.1.0: the bed in the glass tube is drawn like everywhere else: it is the very ground the pod rides on, so a pod cannot sink into it or hang over nothing)
   }
   return g;
 }
@@ -392,7 +387,7 @@ vec3 finish(vec3 col, float depth) {
     float below = w.w - vW.y;
     if (w.z <= 0.0 || below <= 0.05 || distance(vW.xz, w.xy) > w.z) continue;
     float k = mix(0.3, 0.92, smoothstep(4.0, 30.0, distance(vW, uCam))) * smoothstep(0.05, 2.0, below);
-    col = mix(col, vec3(0.003, 0.068, 0.202), max(k, smoothstep(12.0, 22.0, below)));
+    col = mix(col, vec3(0.003, 0.068, 0.202), max(k, smoothstep(36.0, 66.0, below)));   // (2.1.0: the lake is three times as deep: all blue far further down)
   }
   // Linear HDR target: keep highlights above 1 (the effect pass encodes). Fallback RGBA8 target: encode here.
   if (uEncode > 0.5) return linearToSrgb(clamp(col, 0.0, 1.0));

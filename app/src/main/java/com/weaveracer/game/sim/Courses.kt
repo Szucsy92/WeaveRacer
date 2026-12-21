@@ -345,7 +345,7 @@ object Courses {
         for (lk in spec.lakes) {
             val i = at(lk.s)
             lakes += Lake(xs[i], zs[i], lk.r, World.hillHeight(xs[i], zs[i]) - 1.2, true, dxs[i], dzs[i])
-            narrow(edge, ds, i, lk.r + 6.0, 30.0, TUBE_WAY - 1.1)
+            narrow(edge, ds, i, lk.r + 6.0, 30.0, TUBE_ROOM)   // (2.1.0: what a pod can reach in the tube is TUBE_ROOM; it was the glass floor's width, more than that)
         }
         for ((ci, cy) in spec.canyons.withIndex()) {
             val f = canyonFrame[ci]

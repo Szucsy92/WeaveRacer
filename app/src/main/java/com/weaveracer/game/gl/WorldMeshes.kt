@@ -390,11 +390,11 @@ object WorldGeo {
     /** The places of the tube's rings (every 6 m): axis point and height. */
     fun tubeRings(k: Lake): List<DoubleArray> {
         val out = ArrayList<DoubleArray>()
-        var u = 3.0
-        while (u < k.tubeLen - 2) {
+        var u = 6.0
+        while (u < k.tubeLen - 4) {
             val ax = k.ax + k.dx * u; val az = k.az + k.dz * u
             out += doubleArrayOf(ax, groundHeight(ax, az) + TUBE_AXIS, az)
-            u += 6.0
+            u += 12.0   // (2.1.0: a tube twice as wide has a ring every 12 m, it was 6)
         }
         return out
     }
