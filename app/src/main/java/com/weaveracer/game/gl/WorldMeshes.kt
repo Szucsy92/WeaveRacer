@@ -359,13 +359,13 @@ object WorldGeo {
     /** A lake's glass tube: a cylinder of TUBE_R round its way, its axis TUBE_AXIS over the ground under it: half buried in the lake's bottom. */
     fun tube(k: Lake): MeshData {
         val b = B()
-        val n = (k.tubeLen / 2.5).toInt() + 1; val seg = 20
+        val n = (k.tubeLen / 2.0).toInt() + 1; val seg = 32
         val rx = k.dz; val rz = -k.dx
         val ring = Array(n) { IntArray(seg + 1) }
         for (i in 0 until n) {
             val u = k.tubeLen * i / (n - 1)
             val ax = k.ax + k.dx * u; val az = k.az + k.dz * u
-            val ay = groundHeight(ax, az) + TUBE_AXIS
+            val ay = World.tubeAxisY(k, u)   // (2.2.0: the pipe lies on its pad: the lake's bowl under a level strip)
             for (j in 0..seg) {
                 val a = 2 * PI * j / seg
                 val l = cos(a) * TUBE_R; val h = sin(a) * TUBE_R
@@ -393,7 +393,7 @@ object WorldGeo {
         var u = 6.0
         while (u < k.tubeLen - 4) {
             val ax = k.ax + k.dx * u; val az = k.az + k.dz * u
-            out += doubleArrayOf(ax, groundHeight(ax, az) + TUBE_AXIS, az)
+            out += doubleArrayOf(ax, World.tubeAxisY(k, u), az)
             u += 12.0   // (2.1.0: a tube twice as wide has a ring every 12 m, it was 6)
         }
         return out

@@ -6,6 +6,7 @@
 package com.weaveracer.game.gl
 
 import com.weaveracer.game.sim.TUBE_R
+import com.weaveracer.game.sim.TUBE_AXIS
 import com.weaveracer.game.sim.PolarGround
 import com.weaveracer.game.sim.ReliefPiece
 import com.weaveracer.game.sim.LAKE_DEPTH
@@ -112,11 +113,19 @@ float gh(float x, float z) {
   for (int i = 0; i < 4; i++) {
     vec4 k = uLake[i];
     if (k.z <= 0.0) continue;
+    // (2.2.0) the pad the tube lies on: the ground is brought to the water's level in a strip along the tube (World.flattenTube: keep them the same)
+    vec4 d = uTube[i];
+    if (d.z > 0.5) {
+      vec2 q = vec2(x, z) - k.xy;
+      float tu = abs(q.x * d.x + q.y * d.y);
+      float tl = abs(q.x * d.y - q.y * d.x);
+      float fw = (1.0 - smoothstep(${TUBE_R} + 4.0, ${TUBE_R} + 24.0, tl)) * (1.0 - smoothstep(d.w + 4.0, d.w + 28.0, tu));
+      g += (k.w - g) * fw;
+    }
     float u = length(vec2(x, z) - k.xy) / k.z;
     if (u >= 1.0) continue;
     float t = clamp((1.0 - u) / ${LAKE_BANK}, 0.0, 1.0);
     g -= (g - (k.w - ${LAKE_DEPTH})) * t * t * (3.0 - 2.0 * t);
-    // (2.1.0: the bed in the glass tube is drawn like everywhere else: it is the very ground the pod rides on, so a pod cannot sink into it or hang over nothing)
   }
   return g;
 }
@@ -250,6 +259,22 @@ uniform vec4 uCaveA[20], uCaveB[20], uHoleA[3], uHoleB[3];
 uniform vec4 uCaveC;     // middle x, z, radius, the highest ceiling
 uniform int uCaveN;      // segments in use
 uniform vec4 uWater[4];   // the lakes: middle x, z, radius (0: none), water level
+uniform vec4 uWaterDir[4];   // that lake's tube: direction x, z, 1 if it has one, half its length
+uniform float uPipeCut;      // 1 while the water's surface is drawn: it is not drawn inside a tube (2.2.0: the tube is dry)
+// Is the point p inside the glass of the tube of the lake w (d: its direction, ...), [pad] m past the glass? The same axis as World.tubeAxisY.
+bool inPipe(vec3 p, vec4 w, vec4 d, float pad) {
+  if (w.z <= 0.0 || d.z < 0.5) return false;
+  vec2 q = p.xz - w.xy;
+  float tu = q.x * d.x + q.y * d.y;
+  float tl = q.x * d.y - q.y * d.x;
+  if (abs(tu) > d.w || abs(tl) >= ${TUBE_R} + pad) return false;
+  float v = abs(tu) / w.z;
+  float bed = w.w;
+  if (v < 1.0) { float t = clamp((1.0 - v) / ${LAKE_BANK}, 0.0, 1.0); bed = w.w - ${LAKE_DEPTH} * t * t * (3.0 - 2.0 * t); }
+  float h = p.y - (bed + ${TUBE_AXIS});
+  float rr = ${TUBE_R} + pad;
+  return h * h + tl * tl < rr * rr;
+}
 // x: how far under the rock (0..1), y: the share of the sun that gets in
 vec2 caveSun(vec3 p, vec3 L) {
   vec2 oc = p.xz - uCaveC.xy;
@@ -386,6 +411,7 @@ vec3 finish(vec3 col, float depth) {
     vec4 w = uWater[i];
     float below = w.w - vW.y;
     if (w.z <= 0.0 || below <= 0.05 || distance(vW.xz, w.xy) > w.z) continue;
+    if (inPipe(vW, w, uWaterDir[i], 0.35)) continue;   // (2.2.0) the tube is dry inside
     float k = mix(0.3, 0.92, smoothstep(4.0, 30.0, distance(vW, uCam))) * smoothstep(0.05, 2.0, below);
     col = mix(col, vec3(0.003, 0.068, 0.202), max(k, smoothstep(36.0, 66.0, below)));   // (2.1.0: the lake is three times as deep: all blue far further down)
   }
@@ -409,6 +435,7 @@ void main() {
     float cover = 1.0 - smoothstep(uTreeFade.x, uTreeFade.y, dist);
     if (cover < 1.0 && cover <= fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;
   }
+  if (uPipeCut > 0.5) { for (int i = 0; i < 4; i++) if (inPipe(vW, uWater[i], uWaterDir[i], 0.0)) discard; }   // (2.2.0) no water inside a tube
   if (uMode == 1) { o = vec4(finish(uColor, depth), texture(uTex, vUv).a * uAlpha); return; }
   if (uClip.x > 0.0 && vW.y < uClip.y) discard;
   if (uMode == 2) { o = vec4(finish(uColor, depth), uAlpha); return; }

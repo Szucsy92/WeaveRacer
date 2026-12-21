@@ -275,6 +275,8 @@ class RaceState {
     var y = 0.0; var vy = 0.0; var groundPrev = 0.0; var air = 0.0
     var landAt = -99.0; var landV = 0.0
     var inTube = false
+    /** (2.2.0) Rolling in a lake's glass tube (see [Tube]): whether it is, the angle round the pipe (0 floor, pi roof, + to the right), the nose's angle off the way, the speed, the way (+1 with the course). */
+    var tubeOn = false; var tubeTh = 0.0; var tubeAl = 0.0; var tubeV = 0.0; var tubeDir = 1.0
     /** (s) left of the splash of a waterfall it went through (the screen blurs with it). */
     var splash = 0.0
 
@@ -284,10 +286,11 @@ class RaceState {
         finished = false; finishTime = -1.0; coast = 0.0; index = 0; halfway = false; crossed = false; turbo = 0.0; lastPad = -1
         crashes = 0; crashCool = 0.0; lastCrash = -99.0; slip = 0.0; onPad = false; hurt = 0.0; driveT = 0.0; glide = 0.0
         y = 0.0; vy = 0.0; groundPrev = 0.0; air = 0.0; landAt = -99.0; landV = 0.0; inTube = false; splash = 0.0
+        tubeOn = false; tubeTh = 0.0; tubeAl = 0.0; tubeV = 0.0; tubeDir = 1.0
     }
 
     /** On the ground at (x, z): the height and the ground's memory set there (at a placement, nothing launches or drops it). */
-    fun settle(x: Double, z: Double) { inTube = false; y = World.surface(x, z, false); groundPrev = y; vy = 0.0; air = 0.0 }
+    fun settle(x: Double, z: Double) { inTube = false; tubeOn = false; y = World.surface(x, z, false); groundPrev = y; vy = 0.0; air = 0.0 }
 
     /**
      * How far round the race this pod is (m from the start line, laps included): before its first time over the line (on the grid) it is
@@ -545,6 +548,7 @@ fun stepRace(s: Simulation, steering: Double, dt: Double) {
         val rtop = raceTop(s.difficulty) * (0.90 + 0.12 * skill) * rv.life.pace(rr.time)
         // its line wanders across the course, a little different for each (the course is wide); and it weaves between the trunks and the rock on the way
         rv.lane = aiLane(rr.time, rv.spec.slot, skill)
+        if (rv.race.inTube) rv.lane = rv.lane.coerceIn(-TUBE_ROOM, TUBE_ROOM)   // (2.2.0: in the glass tube it keeps to the bottom of it)
         if (Cave.active) {
             val cs = RaceTrack.along[rr.index] - Cave.S0
             if (cs > -90 && cs < Cave.LEN) rv.lane = Cave.hill.centre(cs.coerceAtLeast(0.0)) + rv.lane.coerceIn(-4.0, 4.0)
@@ -589,11 +593,13 @@ fun podPhysics(b: PodBody, steer: Double, sub: Double, top: Double, drive: Doubl
     val turbo = if (r.turbo > 0) RACE_TURBO else 1.0
     val grounded = r.air <= 0.0
     // in the air it still turns (1.9.6: as on the ground) and the engines push a little less (there is nothing to push against)
-    b.heading -= steer * RACE_TURN * sub * (if (grounded) 1.0 else RACE_AIR_TURN)
+    val pipe = if (r.inTube) World.pipeAt(b.x, b.z) else null   // (2.2.0: in a lake's glass tube the pod rolls round it, see Tube)
+    if (pipe != null) { if (!r.tubeOn) Tube.begin(b, pipe.first); Tube.turn(r, steer, sub) }
+    else { r.tubeOn = false; b.heading -= steer * RACE_TURN * sub * (if (grounded) 1.0 else RACE_AIR_TURN) }
     val fx = -sin(b.heading); val fz = -cos(b.heading)     // where the pod points
     // the speed along and across where it points
-    var along = r.vx * fx + r.vz * fz
-    var across = r.vx * fz - r.vz * fx
+    var along = if (pipe != null) r.tubeV else r.vx * fx + r.vz * fz
+    var across = if (pipe != null) 0.0 else r.vx * fz - r.vz * fx
     // thrust: strong from standstill, nothing at the top speed (the boost raises both); coasting after the finish it slows
     val lim = top * turbo * (if (r.hurt > 0) POD_HURT_TOP else 1.0)
     // After a touch of a trunk (the Woodland bounce, 1.9.1) the way the pod goes is the bark's, not its nose's: for a moment all of its speed is one number
@@ -637,6 +643,7 @@ fun podPhysics(b: PodBody, steer: Double, sub: Double, top: Double, drive: Doubl
         val sp = hypot(along, across)
         if (sp > 1e-6) { val phi = atan2(across, along) * exp(-RACE_AIR_GRIP * sub); along = sp * cos(phi); across = sp * sin(phi) }
     }
+    if (pipe != null) { r.tubeV = along; r.slip = 0.0; Tube.move(b, pipe.first, sub); return }
     r.slip = abs(across)
     r.vx = fx * along + fz * across
     r.vz = fz * along - fx * across
@@ -685,6 +692,11 @@ private fun slideAlong(b: PodBody, nx: Double, nz: Double, sub: Double, keepSpee
 fun podWorld(b: PodBody, sub: Double, now: Double): Double {
     val r = b.race
     var hit = 0.0
+    if (r.tubeOn) {   // (2.2.0) rolling in the glass: the glass is its floor, its walls and its roof; only whether it is still in is asked
+        r.inTube = World.tubeState(b.x, b.z, r.y, true)
+        if (!r.inTube) r.tubeOn = false
+        return 0.0
+    }
     // continuous check: a step that ends in the open but went through rock is taken back (pushOut sees only where it ends)
     Cave.local(b.x, b.z)?.let { (ns, nl) ->
         val px = b.x - r.vx * sub; val pz = b.z - r.vz * sub
@@ -727,10 +739,6 @@ fun podWorld(b: PodBody, sub: Double, now: Double): Double {
     }
     val deck = Bridges.ceiling(b.x, b.z, r.y)
     if (r.y > deck) { r.y = max(ground, deck); if (r.vy > 0) r.vy = 0.0 }
-    if (r.inTube) {   // (2.1.0: the glass is a roof too: a pod that comes off the bank or a mouth's rise in a tube cannot leave it upwards)
-        val roof = World.tubeCeiling(b.x, b.z)
-        if (r.y > roof) { r.y = max(ground, roof); if (r.vy > 0) r.vy = 0.0 }
-    }
     return hit
 }
 

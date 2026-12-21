@@ -110,7 +110,7 @@ class CoursesTest {
                 val i = at(c, r.s); assertTrue("${c.name}: ridge too near the rest", farClearance(c, c.xs[i], c.zs[i], r.s, 160.0) > 118.0)
             }
             for (l in spec.lakes) {
-                assertTrue("${c.name}: lake at ${l.s} bends ${spread(c, l.s, l.r + 14.0)}", spread(c, l.s, l.r + 14.0) < 1.0)
+                assertTrue("${c.name}: lake at ${l.s} bends ${spread(c, l.s, (2 * l.r + 12) * TUBE_LONG / 2 + 4.0)}", spread(c, l.s, (2 * l.r + 12) * TUBE_LONG / 2 + 4.0) < 1.0)
                 val i = at(c, l.s); assertTrue("${c.name}: lake too near the rest", farClearance(c, c.xs[i], c.zs[i], l.s, 160.0) > l.r + 85.0)
             }
             for (p in spec.reliefs) {
@@ -119,7 +119,7 @@ class CoursesTest {
             }
             for (p in spec.pads) assertTrue("${c.name}: pad at $p bends ${spread(c, p, 8.0)}", spread(c, p, 8.0) < 3.0)
             // no two elements of one kind on top of each other
-            val spans = spec.ridges.map { it.s to 70.0 } + spec.lakes.map { it.s to 64.0 } + spec.reliefs.map { it.s to it.half }
+            val spans = spec.ridges.map { it.s to 70.0 } + spec.lakes.map { it.s to (2 * it.r + 12) * TUBE_LONG / 2 } + spec.reliefs.map { it.s to it.half }
             for (a in spans.indices) for (b in a + 1 until spans.size) {
                 var d = abs(spans[a].first - spans[b].first); d = minOf(d, c.length - d)
                 assertTrue("${c.name}: elements at ${spans[a].first} and ${spans[b].first} overlap", d >= (spans[a].second + spans[b].second) * 0.8)
@@ -212,7 +212,8 @@ class CoursesTest {
                 assertTrue("${c.name}: canyon at ($du, $dl)", World.cellAt(cy.x + cy.dx * du + cy.dz * dl, cy.z + cy.dz * du - cy.dx * dl).canyons.contains(cy))
             }
             for (lk in c.lakes) {
-                for ((du, dl) in listOf(0.0 to 0.0, (lk.r + 25) to 0.0, -(lk.r + 25) to 0.0, 0.0 to lk.r, 0.0 to -lk.r)) {
+                for ((du, dl) in listOf(0.0 to 0.0, (lk.r + 25) to 0.0, -(lk.r + 25) to 0.0, 0.0 to lk.r, 0.0 to -lk.r,
+                    (lk.tubeLen / 2 + 28) to 0.0, -(lk.tubeLen / 2 + 28) to 0.0, 0.0 to (TUBE_R + 24.0), 0.0 to -(TUBE_R + 24.0))) {
                     val x = lk.x + lk.dx * du + lk.dz * dl; val z = lk.z + lk.dz * du - lk.dx * dl
                     assertTrue("${c.name}: lake at ($du, $dl)", World.cellAt(x, z).lakes.contains(lk))
                 }

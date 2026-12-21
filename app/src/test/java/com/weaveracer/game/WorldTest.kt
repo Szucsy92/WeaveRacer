@@ -253,18 +253,22 @@ class WorldTest {
         assertTrue("left the way: ${h.across(w.x, w.z)}", abs(h.across(w.x, w.z)) <= h.way + 0.05)
     }
 
-    @Test fun theTubeIsDugIntoTwoHills() {
+    @Test fun theTubeIsAPipeOnALevelPad() {
         val (gx, gz) = findCell(Feature.LAKE) { it.lake!!.tube }
         val k = World.cell(gx, gz).lake!!
-        assertEquals(2, k.hills.size)
-        // the hills' tunnels are the tube's first and last 8 m: their middles are 4 m in from its two ends, on its axis
-        val (u0, l0) = World.tubeLocal(k, k.hills[0].x, k.hills[0].z)
-        assertEquals(TUBE_HILL_HALF, u0, 1e-6); assertEquals(0.0, l0, 1e-6)
-        val (u1, _) = World.tubeLocal(k, k.hills[1].x, k.hills[1].z)
-        assertEquals(k.tubeLen - TUBE_HILL_HALF, u1, 1e-6)
-        // the glass is inside the arch, and the arch is under the roof
-        assertTrue(TUBE_AXIS + TUBE_R < TUBE_ARCH)
-        for (h in k.hills) assertTrue(h.rise(h.half, 0.0) > TUBE_ARCH + 1.0)
+        assertTrue("no hills any more", k.hills.isEmpty())
+        // the pad: level with the water at both mouths, and the lake's bowl under the middle
+        for (u in listOf(3.0, k.tubeLen - 3.0)) assertEquals(k.level, groundHeight(k.ax + k.dx * u, k.az + k.dz * u), 1.0)
+        assertEquals(k.level - LAKE_DEPTH, groundHeight(k.x, k.z), 1.0)
+        // the pipe lies on it: the axis is TUBE_AXIS over the bed, at the middle as at the mouths
+        assertEquals(k.level - LAKE_DEPTH + TUBE_AXIS, World.tubeAxisY(k, k.tubeLen / 2), 1e-6)
+        assertEquals(k.level + TUBE_AXIS, World.tubeAxisY(k, 0.0), 1e-6)
+        // and the whole pad is in the cell, as the glass's 14.4 m radius and the 3x length are asked of the course lakes only
+        val half = k.tubeLen / 2 + 28.0
+        for (e in listOf(-half, half)) {
+            val x = k.x + k.dx * e; val z = k.z + k.dz * e
+            assertTrue("pad leaves the cell", World.cell(Math.floor(x / WORLD_CELL).toInt(), Math.floor(z / WORLD_CELL).toInt()).lake === k)
+        }
         // and a lake without a tube has no hills
         val (hx, hz) = findCell(Feature.LAKE) { !it.lake!!.tube }
         assertTrue(World.cell(hx, hz).lake!!.hills.isEmpty())

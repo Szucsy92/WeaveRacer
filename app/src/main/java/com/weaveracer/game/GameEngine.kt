@@ -52,6 +52,8 @@ class CameraPose {
     var ex = 0.0; var ey = 1.6; var ez = 0.0
     var tx = 0.0; var ty = 1.6; var tz = -18.0
     var rotX = 0.0; var rotY = 0.0; var rotZ = 0.0
+    /** (2.2.0) The eye's up: (0, 1, 0), but in a lake's glass tube, where the pod rolls round, towards the axis. */
+    var upX = 0.0; var upY = 1.0; var upZ = 0.0
 }
 
 /** What Compose draws. Immutable, published a few times per second. */
@@ -199,6 +201,7 @@ class GameEngine(
     var podY = 0.0; private set
     private var podYSet = false
     private var lookPitch = 0.0
+    private var tubeCamTh = 0.0   // (2.2.0) the angle round the glass tube the camera is at: it follows the pod's, smoothed
     /** 0..1: the camera in a ridge's tunnel (dark), under a lake's water in its tube (blue fog): the renderer reads these. */
     var tunnelK = 0.0; private set
     var underwaterK = 0.0; private set
@@ -991,7 +994,7 @@ class GameEngine(
         val land = if (sinceLand in 0.0..0.45) -sin(sinceLand / .45 * PI) * min(1.0, r.landV / 14.0) * .35 else 0.0
         // what the camera is in: a tunnel's dark, a tube under the water (the renderer darkens and tints by these)
         tunnelK += (max(World.inTunnel(s.x, s.z, r.y), max(com.weaveracer.game.sim.Cave.dark(s.x, s.z, r.y), com.weaveracer.game.sim.Arches.dark(s.x, s.z))) - tunnelK) * min(1.0, raw * 4.0)
-        val wet = if (World.underwater(s.x, podY + 1.05, s.z) != null) 1.0 else 0.0
+        val wet = if (!r.inTube && World.underwater(s.x, podY + 1.05, s.z) != null) 1.0 else 0.0   // (2.2.0: the tube is dry inside)
         underwaterK += (wet - underwaterK) * min(1.0, raw * 6.0)
         val k = (r.speed / raceTop(s.difficulty)).coerceIn(0.0, 1.4)
         val hum = (sin(t * (19 + 14 * k)) * .006 + sin(t * (31 + 20 * k)) * .004) * (.3 + k)
@@ -1006,6 +1009,9 @@ class GameEngine(
         // and under the crowns: the height is capped by the underside of every crown it is under (blended in over CROWN_FADE m, so nothing jumps;
         // coming down is at once, going up eases), and never below the ground.
         val view = settings.cameraView
+        c.upX = 0.0; c.upY = 1.0; c.upZ = 0.0
+        val pipe = if (r.tubeOn) World.pipeAt(s.x, s.z) else null
+        if (pipe != null) { tubeCamera(c, s, r, pipe.first, pipe.second, raw, hum, lean); return }
         val up = if (r.inTube) min(view.up, CHASE_UP_TUBE) else view.up
         val arm = chaseReach(s, vh, up)
         // the arm comes in at once (the eye is never in a trunk or rock) and goes out again over about half a second
@@ -1065,6 +1071,30 @@ class GameEngine(
         c.rotY = -lean * .06
         c.rotZ = -lean * .065 + bump * .14   // (1.6.0: the runner's lean; it rolled twice as much in a drift)
         lampX = s.x + fx * .6; lampY = podY + 1.25; lampZ = s.z + fz * .6   // (the lamp stays with the orb, not with the camera behind it)
+        lampK += (1.0 - lampK) * min(1.0, raw * 10)
+        lampIntensity = LAMP_INTENSITY * lampK
+    }
+
+    /**
+     * (2.2.0) The eye in a lake's glass tube, where the pod rolls round: behind the pod on the same circle, a little in from the glass, looking
+     * along the pipe, with its up towards the axis, so the picture turns with the pod going up the wall and over the roof.
+     */
+    private fun tubeCamera(c: CameraPose, s: Simulation, r: RaceState, k: Lake, u: Double, raw: Double, hum: Double, lean: Double) {
+        val dir = r.tubeDir
+        tubeCamTh += Tube.wrap(r.tubeTh - tubeCamTh) * min(1.0, raw * 9.0)
+        val th = tubeCamTh
+        val back = TUBE_CAM_BACK; val inward = TUBE_CAM_IN
+        // inward (towards the axis) at this angle: to the right of the way by -sin th (as the pilot's right is (-dz, dx) * dir), up by cos th
+        val nh = -sin(th) * dir
+        val nxx = -k.dz * nh; val nzz = k.dx * nh; val ny = cos(th)
+        val e = Tube.centre(k, u - dir * back, th, dir)
+        c.ex = e[0] + nxx * inward; c.ez = e[1] + nzz * inward; c.ey = e[2] + ny * inward + hum
+        val a = Tube.centre(k, u + dir * 16.0, th, dir)
+        c.tx = a[0] + nxx * .8; c.tz = a[1] + nzz * .8; c.ty = a[2] + ny * .8
+        c.upX = nxx; c.upY = ny; c.upZ = nzz
+        c.rotX = hum * 1.5; c.rotY = -lean * .04; c.rotZ = -lean * .04
+        podY = r.y; podYSet = true; chaseBoom = back; boomSet = true; chaseY = c.ey; chaseSet = true; lookPitch = 0.0
+        lampX = s.x; lampY = r.y + Tube.LIFT; lampZ = s.z
         lampK += (1.0 - lampK) * min(1.0, raw * 10)
         lampIntensity = LAMP_INTENSITY * lampK
     }
@@ -1201,6 +1231,8 @@ class GameEngine(
         const val BODY_RADIUS = .16        // the runner's body radius used for trunk contact (see Simulation.kt)
         // (1.9.2: the camera's distance and height are the setting's CameraView: Woodland 0 / 1.6, close 2.6 / 2.1, far 6.5 / 3.3)
         const val CHASE_UP_TUBE = 3.2      // (lower in a glass tube under a lake; 2.1.0: the tube is twice as wide)
+        const val TUBE_CAM_BACK = 8.0      // (2.2.0) behind the pod in the rolling tube (m)
+        const val TUBE_CAM_IN = 2.6        // and this far in from its circle, towards the axis
         const val CHASE_MIN_UP = 1.5       // never lower than this over the orb's ground, so the orb stays in view
         const val CHASE_GROUND = 1.0       // nor lower than this over the ground under the camera itself
         const val CHASE_MIN_BACK = 1.8     // the arm is never shorter than this (m): the orb stays in view, the eye never in it

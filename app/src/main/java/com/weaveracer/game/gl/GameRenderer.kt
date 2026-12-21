@@ -703,7 +703,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         }
 
         // Camera: lookAt, then the same local pitch / yaw / roll nudges three.js applied.
-        Matrix.setLookAtM(view, 0, cam.ex.toFloat(), cam.ey.toFloat(), cam.ez.toFloat(), cam.tx.toFloat(), cam.ty.toFloat(), cam.tz.toFloat(), 0f, 1f, 0f)
+        Matrix.setLookAtM(view, 0, cam.ex.toFloat(), cam.ey.toFloat(), cam.ez.toFloat(), cam.tx.toFloat(), cam.ty.toFloat(), cam.tz.toFloat(), cam.upX.toFloat(), cam.upY.toFloat(), cam.upZ.toFloat())
         Matrix.setIdentityM(tmp, 0)
         Matrix.rotateM(tmp, 0, Math.toDegrees(-cam.rotZ).toFloat(), 0f, 0f, 1f)
         Matrix.rotateM(tmp, 0, Math.toDegrees(-cam.rotY).toFloat(), 0f, 1f, 0f)
@@ -813,6 +813,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             GL.glUniform4fv(loc(p, "uCaveC"), 1, CaveLight.bound, 0)
             GL.glUniform1i(loc(p, "uCaveN"), CaveLight.count)
             GL.glUniform4fv(loc(p, "uWater[0]"), 4, lakeU, 0)
+            GL.glUniform4fv(loc(p, "uWaterDir[0]"), 4, tubeU, 0)
+            GL.glUniform1f(loc(p, "uPipeCut"), 0f)
             GL.glUniform4fv(loc(p, "uCaveA[0]"), CaveLight.SEGS, CaveLight.a, 0)
             GL.glUniform4fv(loc(p, "uCaveB[0]"), CaveLight.SEGS, CaveLight.b, 0)
             GL.glUniform4fv(loc(p, "uHoleA[0]"), 3, CaveLight.holeA, 0)
@@ -1985,7 +1987,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         }
         for ((i, k) in World.lakesNear(s.x, s.z, 150.0, 4).withIndex()) {
             lakeU[i * 4] = k.x.toFloat(); lakeU[i * 4 + 1] = k.z.toFloat(); lakeU[i * 4 + 2] = k.r.toFloat(); lakeU[i * 4 + 3] = k.level.toFloat()
-            tubeU[i * 4] = k.dx.toFloat(); tubeU[i * 4 + 1] = k.dz.toFloat(); tubeU[i * 4 + 2] = if (k.tube) 1f else 0f
+            tubeU[i * 4] = k.dx.toFloat(); tubeU[i * 4 + 1] = k.dz.toFloat(); tubeU[i * 4 + 2] = if (k.tube) 1f else 0f; tubeU[i * 4 + 3] = (k.tubeLen / 2).toFloat()
         }
     }
 
@@ -2038,13 +2040,16 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             uploadOne(ring, parent)
         }
         GL.glEnable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA); GL.glDepthMask(false)
-        material(litProg, Palette.glass, alpha = .2f, rough = .05f)
+        GL.glDisable(GL.GL_CULL_FACE)   // (2.2.0: the glass is seen from inside too)
+        material(litProg, Palette.glass, alpha = .24f, rough = .05f)
         for (k in lakes) if (k.tube) worldMeshes[k]?.let { uploadOne(it, identity) } ?: uploadOne(Mesh(WorldGeo.tube(k), 1).also { worldMeshes[k] = it }, identity)
         material(litProg, Palette.water, alpha = .82f, rough = .08f)
+        GL.glUniform1f(loc(litProg, "uPipeCut"), 1f)   // (the water is not drawn inside a tube)
         for (k in lakes) {
             Mat.compose(parent, 0, k.x, k.level, k.z, 0.0, 0.0, 0.0, Mat.XYZ, k.r, 1.0, k.r)
             uploadOne(disk, parent)
         }
+        GL.glUniform1f(loc(litProg, "uPipeCut"), 0f)
         GL.glDepthMask(true); GL.glDisable(GL.GL_BLEND)
     }
 
