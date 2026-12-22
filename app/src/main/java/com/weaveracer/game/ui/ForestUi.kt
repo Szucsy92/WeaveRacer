@@ -710,6 +710,7 @@ private fun MenuContent(ui: UiState, a: Actions, updates: UpdateController, onSe
             else "$RACE_LAPS laps of the course against three computer pods. Tap beside this card to start. Hit the yellow pads.",
             color = Muted, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 8.dp),
         )
+        if (s.mode == GameMode.RACE) CourseCarousel(Modifier.padding(bottom = 10.dp))   // (2.7.0) the courses as cards: the one on show is raced
         Seg(listOf(Difficulty.EASY to "Easy", Difficulty.NORMAL to "Normal", Difficulty.HARD to "Hard"), s.difficulty, a.setDifficulty, fill = true, widthFraction = 0.75f)
         if (onMulti != null) {
             Spacer(Modifier.height(10.dp))

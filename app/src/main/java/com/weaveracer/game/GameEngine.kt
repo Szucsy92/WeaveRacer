@@ -253,7 +253,7 @@ class GameEngine(
         // single player: three computer pods behind you
         s.raceField = if (s.mode == GameMode.RACE) aiField(AI_RIVALS, s.difficulty, settings.orbColour) else emptyList(); s.raceSlot = 0
         // a different course every game (1.8.0): one of the eight, at random, never the one just raced (beginRun puts the pod on its grid, and so selects it)
-        if (s.mode == GameMode.RACE) { s.trackId = Courses.pickNext(lastRaceTrack); lastRaceTrack = s.trackId; s.cell = ""; keyCx = Int.MIN_VALUE }
+        if (s.mode == GameMode.RACE) { s.trackId = if (CoursePick.index in 0 until Courses.count) CoursePick.index else Courses.pickNext(lastRaceTrack); lastRaceTrack = s.trackId; s.cell = ""; keyCx = Int.MIN_VALUE }
         beginRun(s)
         touch = 0.0; touchHold = null; touchSteer.reset(); tilt = 0.0
         recenterTilt()

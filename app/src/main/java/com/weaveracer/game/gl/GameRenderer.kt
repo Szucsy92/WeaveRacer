@@ -33,8 +33,8 @@ import kotlin.math.sqrt
 import kotlin.math.tan
 
 /** The pod modes' fog is pushed out by the chase camera's distance plus this (m): where it starts, and where it is full (1.6.0, see GameRenderer.racePush). */
-private const val FOG_PUSH_NEAR = 6f
-private const val FOG_PUSH_FAR = 10f
+private const val FOG_PUSH_NEAR = 16f   // (2.7.0: it was 6 and 10: the course ahead shows much further; tune with the frame rate in mind, the trees thin out at the same distance)
+private const val FOG_PUSH_FAR = 48f
 
 /**
  * Pure OpenGL ES 3.0 renderer. Everything the web build did with three.js and its post-processing
@@ -164,6 +164,12 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
      * the orb was that much shorter than on foot (1.6.0). The fog is pushed out by the camera's distance and a little more ([FOG_PUSH_NEAR] where it
      * starts, [FOG_PUSH_FAR] where it is full), so the course and the trunks ahead of the orb show as far as they did to the runner, and a bit further.
      */
+    private fun forkColour(level: com.weaveracer.game.sim.RouteLevel): FloatArray = when (level) {
+        com.weaveracer.game.sim.RouteLevel.HIGH -> Palette.forkHigh
+        com.weaveracer.game.sim.RouteLevel.LOW -> Palette.forkLow
+        com.weaveracer.game.sim.RouteLevel.COVERED -> Palette.forkCover
+    }
+
     private fun racePush(near: Boolean): Float =
         if (!engine.sim.mode.pod) 0f else engine.cameraBack.toFloat() + (if (near) FOG_PUSH_NEAR else FOG_PUSH_FAR)
 
@@ -200,7 +206,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     // The Race mode (0.1.0): the course's patches on the ground (start line, boost pads: alpha-blended, lying flat) and its lights and the
     // pod's engines (additive, fogged so the far edge lights sink into the mist).
     private val bRaceFlat = Sprites(160, { forestLightTex }, false, false, true)
-    private val bRace = Sprites(1400, { forestLightTex }, true, true)
+    private val bRace = Sprites(2800, { forestLightTex }, true, true)
     private val spriteBatches = arrayOf(bSnowGlow, bRaceFlat, bMist, bPollenCore, bForestLights, bPollenGlow, bRace, bOrbHalo, bHoleGlow, bWarpSpores)
     // The key-light shadow map is re-rendered every SHADOW_EVERY-th frame (the light is fixed and the map snaps to whole texels, so a
     // one-frame-old map is still exactly consistent with itself); the first frame after it (re)appears is always rendered.
@@ -2186,7 +2192,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val course = s.mode == GameMode.RACE   // (the free ride has no course: no edge lights, start line or pads)
         // the course's edge: one faint, continuous glow along each side (soft sprites set so close that they run into a strip; a slow wave of brightness
         // sweeps along it ahead of the pod, so the speed is felt), not separate lights
-        val k0 = floor((here - 30.0) / RACE_GLOW_GAP).toInt(); val k1 = floor((here + 130.0) / RACE_GLOW_GAP).toInt()
+        val k0 = floor((here - 30.0) / RACE_GLOW_GAP).toInt(); val k1 = floor((here + 200.0) / RACE_GLOW_GAP).toInt()
         if (course) for (k in k0..k1) {
             val arc = k * RACE_GLOW_GAP
             val i = tr.indexAt(arc)
@@ -2221,13 +2227,23 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             var a = br.from
             while (a <= br.to) {
                 var d = a - here; if (d > tr.length / 2) d -= tr.length; if (d < -tr.length / 2) d += tr.length
-                if (d > -20 && d < 120) {
+                if (d > -20 && d < 320) {   // (2.7.0: seen from far ahead, so the choice can be made in good time)
                     val i = tr.indexAt(a); val l = br.lane(a)
                     val px = tr.xs[i] - tr.dzs[i] * l; val pz = tr.zs[i] + tr.dxs[i] * l
                     val g = com.weaveracer.game.sim.World.surface(px, pz, false, if (br.level == com.weaveracer.game.sim.RouteLevel.HIGH) 1e9 else groundHeight(px, pz))
-                    bRace.add(px, g + .45, pz, 1.4, 1.0, if (br.level == com.weaveracer.game.sim.RouteLevel.LOW) Palette.raceLeft else Palette.raceRight, RACE_GLOW_ALPHA, .45)
+                    bRace.add(px, g + .45, pz, 2.2, 1.5, forkColour(br.level), RACE_GLOW_ALPHA, .45)
                 }
                 a += 6.0
+            }
+            // a beacon, a column of light, where the way forks off and where it joins again: it shows over the trees from afar
+            for (e in doubleArrayOf(br.from, br.to)) {
+                var d = e - here; if (d > tr.length / 2) d -= tr.length; if (d < -tr.length / 2) d += tr.length
+                if (d < -10 || d > 360) continue
+                val i = tr.indexAt(e); val l = br.lane(e)
+                val px = tr.xs[i] - tr.dzs[i] * l; val pz = tr.zs[i] + tr.dxs[i] * l
+                val g = com.weaveracer.game.sim.World.surface(px, pz, false, if (br.level == com.weaveracer.game.sim.RouteLevel.HIGH) 1e9 else groundHeight(px, pz))
+                val pulse = .75 + .25 * sin(t * 4.0 + e)
+                for (h in 0 until 10) bRace.add(px, g + 1.2 + h * 1.9, pz, 2.4, 2.4, forkColour(br.level), RACE_GLOW_ALPHA * pulse * (1.0 - h * .06), 1.0)
             }
         }
         // the start line across the course (a row of white patches), if it is near

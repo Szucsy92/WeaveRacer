@@ -389,3 +389,11 @@ object Courses {
         }
     }
 }
+
+/**
+ * (2.7.0) The course the player picked on the start card (the swipeable course cards): the engine races it. -1: not picked, the next in order
+ * ([Courses.pickNext]). Set from the UI thread, read by the engine when a race starts.
+ */
+object CoursePick {
+    @Volatile var index = -1
+}
