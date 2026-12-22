@@ -52,6 +52,9 @@ const val TUBE_R = 14.4
 const val TUBE_ROOM = 6.4
 const val TUBE_END = 14.0   // how far past its mouths the pad holds the pod to the pipe's line
 const val TUBE_AXIS = 15.0
+const val MOUTH_ZONE = 12.0
+const val SHORE_JUMP = 3.5   // the lip round a course lake (m)
+const val SHORE_WIDE = 14.0  // its slope, to each side (m)
 const val FUNNEL_LEN = 100.0
 const val FUNNEL_HALF = 14.0
 const val FUNNEL_FLARE = 0.3
@@ -340,6 +343,15 @@ object World {
         return g + (floor - g) * (1 - smoothUnit((abs(l) - TUBE_R - 1.0) / 13.0))
     }
 
+    /** A rounded lip along a course lake's edge. Also in GLSL. */
+    fun shore(k: Lake, x: Double, z: Double): Double {
+        if (!courseMode || !k.tube) return 0.0
+        val e = abs(hypot(x - k.x, z - k.z) - k.r) / SHORE_WIDE
+        if (e >= 1.0) return 0.0
+        val (_, l) = tubeLocal(k, x, z)
+        return SHORE_JUMP * (1 - smoothUnit(e)) * smoothUnit((abs(l) - 32.0) / 18.0)
+    }
+
     fun lakeBasin(k: Lake, x: Double, z: Double, g: Double): Double {
         val u = hypot(x - k.x, z - k.z) / k.r
         if (u >= 1) return g
@@ -359,7 +371,7 @@ object World {
             for (p in cr.reliefs) g += p.rise(x, z)
             cr.polar?.let { g += PolarGround.rise(it, cr.polarRelief, x, z) }
         }
-        for (k in c.lakes) g = trough(k, x, z, lakeBasin(k, x, z, flattenTube(k, x, z, g)))
+        for (k in c.lakes) g = trough(k, x, z, lakeBasin(k, x, z, flattenTube(k, x, z, g))) + shore(k, x, z)
         return g
     }
 
@@ -491,8 +503,16 @@ object World {
         if (inTube) return g
         val cave = Cave.local(x, z)
         val base = max(g + max(max(0.0, skinAt(x, z, y, g)), if (cave == null) 0.0 else Cave.hill.support(cave.first, cave.second, y - g)), Bridges.support(x, z, y))
-        val k = waterAt(x, z) ?: return base
-        return max(base, k.level)
+        var top = base
+        if (courseMode) for (t in cellAt(x, z).lakes) {
+            if (!t.tube) continue
+            val (u, l) = tubeLocal(t, x, z)
+            if (u <= MOUTH_ZONE || u >= t.tubeLen - MOUTH_ZONE || abs(l) >= TUBE_R) continue
+            val roof = tubeAxisY(t, u) + kotlin.math.sqrt(TUBE_R * TUBE_R - l * l) * kotlin.math.hypot(1.0, tubeGrade(t, u))
+            if (y >= roof - 2.5) top = max(top, roof)
+        }
+        val k = waterAt(x, z) ?: return top
+        return max(top, k.level)
     }
 
     /**
@@ -504,6 +524,7 @@ object World {
             if (!k.tube) continue
             val (u, l) = tubeLocal(k, x, z)
             if (u < 0.0 || u > k.tubeLen || abs(l) >= TUBE_R) continue
+            if (courseMode && !was && u > MOUTH_ZONE && u < k.tubeLen - MOUTH_ZONE) return false
             return y < tubeAxisY(k, u) + TUBE_R * kotlin.math.hypot(1.0, tubeGrade(k, u))
         }
         return false
@@ -606,13 +627,14 @@ object World {
             val out = if (u < k.tubeLen / 2) -u else u - k.tubeLen
             if (out < -6.0 || out > FUNNEL_LEN) continue
             val half = FUNNEL_HALF + FUNNEL_FLARE * maxOf(out, 0.0)
-            if (abs(l) <= half - rad || abs(l) > half + 14.0) continue
-            val d = (half - rad - abs(l)) * sign(l); return Pair(k.dz * d, -k.dx * d)
+            if (abs(l) <= half - rad || abs(l) > half + 14.0 + rad) continue
+            val d = (if (abs(l) > half + 7.0) half + 14.0 + rad - abs(l) else half - rad - abs(l)) * sign(l); return Pair(k.dz * d, -k.dx * d)
         }
         if (!inTube) for (k in cellAt(x, z).lakes) {   // (2.2.0) the glass is a wall from outside: a pod on the ground goes in at the mouths, not through the side
             if (!k.tube) continue
             val (u, l) = tubeLocal(k, x, z)
-            if (u < 0.0 || u > k.tubeLen || abs(l) >= TUBE_R + rad || abs(l) < TUBE_R) continue
+            if (u < 0.0 || u > k.tubeLen || abs(l) >= TUBE_R + rad) continue
+            if (abs(l) < TUBE_R && (!courseMode || u <= MOUTH_ZONE || u >= k.tubeLen - MOUTH_ZONE || y >= tubeAxisY(k, u) + TUBE_R - 3.0)) continue
             if (y >= tubeAxisY(k, u) + TUBE_R - 1.0) continue
             val d = (TUBE_R + rad - abs(l)) * sign(l); return Pair(k.dz * d, -k.dx * d)
         }
