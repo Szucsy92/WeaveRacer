@@ -276,7 +276,7 @@ class RaceState {
     var landAt = -99.0; var landV = 0.0
     var inTube = false
     /** (2.2.0) Rolling in a lake's glass tube (see [Tube]): whether it is, the angle round the pipe (0 floor, pi roof, + to the right), the nose's angle off the way, the speed, the way (+1 with the course). */
-    var tubeOn = false; var tubeTh = 0.0; var tubeAl = 0.0; var tubeV = 0.0; var tubeDir = 1.0
+    var tubeU = 0.0; var tubeOn = false; var tubeTh = 0.0; var tubeAl = 0.0; var tubeV = 0.0; var tubeDir = 1.0
     /** (s) left of the splash of a waterfall it went through (the screen blurs with it). */
     var splash = 0.0
 

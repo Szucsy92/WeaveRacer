@@ -48,11 +48,14 @@ const val LAKE_BANK = 1.0
  * lane the course keeps in it. The pipe lies on the bed (its axis [TUBE_AXIS] over it: the radius and 0.6 m of play) on a flat pad at the
  * water's level, so on land it is a pipe on the ground, over the lake it follows the bowl down. The pod's centre rides [TUBE_RIDE] from the axis.
  */
-const val TUBE_R = 14.4
+const val TUBE_R = 28.8
 const val TUBE_ROOM = 6.4
 const val TUBE_END = 14.0   // how far past its mouths the pad holds the pod to the pipe's line
-const val TUBE_AXIS = 15.0
-const val TUBE_RIDE = 12.2
+const val TUBE_AXIS = 29.4
+const val FUNNEL_LEN = 100.0
+const val FUNNEL_HALF = 20.0
+const val FUNNEL_FLARE = 0.35
+const val TUBE_RIDE = 25.8
 /** A ridge's hill (1.5.0): the length of its tunnel, the half width of its foot, its height, the cutting leading to each portal; the tunnel's half width and height (m). */
 const val RIDGE_LEN = 64.0
 const val RIDGE_HALF = 40.0
@@ -289,8 +292,8 @@ object World {
 
     /** A lake's basin: [g] the ground without it; inside the lake it sinks to LAKE_DEPTH under the water (also in GLSL). */
     /** Course lakes are 5x deeper and their tube makes an S under the water; free-ride lakes are unchanged. */
-    val lakeDepth get() = if (courseMode) LAKE_DEPTH * 5.0 else LAKE_DEPTH
-    val tubeBendAmp get() = if (courseMode) 16.0 else 0.0
+    val lakeDepth get() = if (courseMode) 200.0 else LAKE_DEPTH
+    val tubeBendAmp get() = if (courseMode) 30.0 else 0.0
     /** The S: the pipe's sideways offset [up] m from the lake's middle. Zero, with zero slope, at both ends. Also in GLSL. */
     fun tubeBend(k: Lake, up: Double): Double {
         val t = up / (0.75 * k.r)
@@ -298,11 +301,22 @@ object World {
         return tubeBendAmp * kotlin.math.sin(Math.PI * t) * (1 + kotlin.math.cos(Math.PI * t)) / 1.3
     }
     fun tubeSlope(k: Lake, u: Double) = tubeBend(k, u - k.tubeLen / 2 + 0.5) - tubeBend(k, u - k.tubeLen / 2 - 0.5)
+    /** The bed's rise per metre along the tube at [u]. */
+    fun tubeGrade(k: Lake, u: Double) = (tubeAxisY(k, u + 0.5) - tubeAxisY(k, u - 0.5))
+    /** The pipe's frame at [u]: axis point, way, right and up, each (x, y, z); the cross-section is square to the way. */
+    fun tubeFrame(k: Lake, u: Double): Array<DoubleArray> {
+        val b = tubeBend(k, u - k.tubeLen / 2); val sl = tubeSlope(k, u); val g = tubeGrade(k, u)
+        val h = kotlin.math.hypot(1.0, sl)
+        val ax = (k.dx + k.dz * sl) / h; val az = (k.dz - k.dx * sl) / h
+        val gh = g / h; val n = kotlin.math.hypot(1.0, gh)
+        return arrayOf(doubleArrayOf(k.ax + k.dx * u + k.dz * b, tubeAxisY(k, u), k.az + k.dz * u - k.dx * b),
+            doubleArrayOf(ax / n, gh / n, az / n), doubleArrayOf(-az, 0.0, ax), doubleArrayOf(-ax * gh / n, 1 / n, -az * gh / n))
+    }
     /** No snow or spores here: inside the glass. */
     fun sheltered(x: Double, y: Double, z: Double): Boolean = cellAt(x, z).lakes.any { k ->
         if (!k.tube) false else {
             val (u, l) = tubeLocal(k, x, z)
-            u > 0.0 && u < k.tubeLen && kotlin.math.hypot(l, y - tubeAxisY(k, u)) < TUBE_R
+            u > 0.0 && u < k.tubeLen && kotlin.math.hypot(l, (y - tubeAxisY(k, u)) / kotlin.math.hypot(1.0, tubeGrade(k, u))) < TUBE_R
         }
     }
 
@@ -469,7 +483,7 @@ object World {
             if (!k.tube) continue
             val (u, l) = tubeLocal(k, x, z)
             if (u < 0.0 || u > k.tubeLen || abs(l) >= TUBE_R) continue
-            return y < tubeAxisY(k, u) + TUBE_R
+            return y < tubeAxisY(k, u) + TUBE_R * kotlin.math.hypot(1.0, tubeGrade(k, u))
         }
         return false
     }
@@ -564,6 +578,15 @@ object World {
                 if (abs(l) <= TUBE_R - 0.5) return null
                 val d = (TUBE_R - 0.5 - abs(l)) * sign(l); return Pair(k.dz * d, -k.dx * d)
             }
+        }
+        if (courseMode && !inTube) for (k in cellAt(x, z).lakes) {   // the funnel into both mouths
+            if (!k.tube) continue
+            val (u, l) = tubeLocal(k, x, z)
+            val out = if (u < k.tubeLen / 2) -u else u - k.tubeLen
+            if (out < -6.0 || out > FUNNEL_LEN) continue
+            val half = FUNNEL_HALF + FUNNEL_FLARE * maxOf(out, 0.0)
+            if (abs(l) <= half - rad || abs(l) > half + 14.0) continue
+            val d = (half - rad - abs(l)) * sign(l); return Pair(k.dz * d, -k.dx * d)
         }
         if (!inTube) for (k in cellAt(x, z).lakes) {   // (2.2.0) the glass is a wall from outside: a pod on the ground goes in at the mouths, not through the side
             if (!k.tube) continue

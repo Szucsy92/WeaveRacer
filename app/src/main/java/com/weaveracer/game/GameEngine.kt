@@ -1011,7 +1011,7 @@ class GameEngine(
         val view = settings.cameraView
         c.upX = 0.0; c.upY = 1.0; c.upZ = 0.0
         val pipe = if (r.tubeOn) World.pipeAt(s.x, s.z) else null
-        if (pipe != null) { tubeCamera(c, s, r, pipe.first, pipe.second, raw, hum, lean); return }
+        if (pipe != null) { tubeCamera(c, s, r, pipe.first, r.tubeU, raw, hum, lean); return }
         val up = if (r.inTube) min(view.up, CHASE_UP_TUBE) else view.up
         val arm = chaseReach(s, vh, up)
         // the arm comes in at once (the eye is never in a trunk or rock) and goes out again over about half a second
@@ -1085,8 +1085,8 @@ class GameEngine(
         val th = tubeCamTh
         val back = TUBE_CAM_BACK; val inward = TUBE_CAM_IN
         // inward (towards the axis) at this angle: to the right of the way by -sin th (as the pilot's right is (-dz, dx) * dir), up by cos th
-        val nh = -sin(th) * dir
-        val nxx = -k.dz * nh; val nzz = k.dx * nh; val ny = cos(th)
+        val mid = World.tubeFrame(k, u)[0]; val at = Tube.centre(k, u, th, dir)
+        val nxx = (mid[0] - at[0]) / TUBE_RIDE; val nzz = (mid[2] - at[1]) / TUBE_RIDE; val ny = (mid[1] - at[2]) / TUBE_RIDE
         val e = Tube.centre(k, u - dir * back, th, dir)
         c.ex = e[0] + nxx * inward; c.ez = e[1] + nzz * inward; c.ey = e[2] + ny * inward + hum
         val a = Tube.centre(k, u + dir * 16.0, th, dir)
@@ -1232,7 +1232,7 @@ class GameEngine(
         // (1.9.2: the camera's distance and height are the setting's CameraView: Woodland 0 / 1.6, close 2.6 / 2.1, far 6.5 / 3.3)
         const val CHASE_UP_TUBE = 3.2      // (lower in a glass tube under a lake; 2.1.0: the tube is twice as wide)
         const val TUBE_CAM_BACK = 8.0      // (2.2.0) behind the pod in the rolling tube (m)
-        const val TUBE_CAM_IN = 2.6        // and this far in from its circle, towards the axis
+        const val TUBE_CAM_IN = 6.0        // and this far in from its circle, towards the axis
         const val CHASE_MIN_UP = 1.5       // never lower than this over the orb's ground, so the orb stays in view
         const val CHASE_GROUND = 1.0       // nor lower than this over the ground under the camera itself
         const val CHASE_MIN_BACK = 1.8     // the arm is never shorter than this (m): the orb stays in view, the eye never in it

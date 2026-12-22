@@ -274,7 +274,9 @@ bool inPipe(vec3 p, vec4 w, vec4 d, float pad) {
   float v = abs(tu) / w.z;
   float bed = w.w;
   if (v < 1.0) { float t = clamp((1.0 - v) / ${LAKE_BANK}, 0.0, 1.0); bed = w.w - uLakeShape.x * t * t * (3.0 - 2.0 * t); }
-  float h = p.y - (bed + ${TUBE_AXIS});
+  float tt = v < 1.0 ? clamp((1.0 - v) / ${LAKE_BANK}, 0.0, 1.0) : 0.0;
+  float gr = uLakeShape.x * 6.0 * tt * (1.0 - tt) / (${LAKE_BANK} * w.z);
+  float h = (p.y - (bed + ${TUBE_AXIS})) / sqrt(1.0 + gr * gr);
   float rr = ${TUBE_R} + pad;
   return h * h + tl * tl < rr * rr;
 }

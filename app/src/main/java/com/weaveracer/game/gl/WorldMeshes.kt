@@ -15,6 +15,9 @@
  */
 package com.weaveracer.game.gl
 
+import com.weaveracer.game.sim.FUNNEL_LEN
+import com.weaveracer.game.sim.FUNNEL_HALF
+import com.weaveracer.game.sim.FUNNEL_FLARE
 import kotlin.math.sign
 import com.weaveracer.game.sim.*
 import kotlin.math.PI
@@ -254,6 +257,21 @@ object WorldGeo {
             }
         }
         for (i in 0 until n) for (j in 0 until m) b.quad(ids[i][j], ids[(i + 1) % n][j], ids[(i + 1) % n][(j + 1) % m], ids[i][(j + 1) % m])
+        // the funnel's walls: they widen away from the mouth
+        val dir = if (end == 0) -1.0 else 1.0
+        for (side in intArrayOf(-1, 1)) {
+            val rows = Array(21) { i ->
+                val out = FUNNEL_LEN * i / 20
+                val along = (if (end == 0) 0.0 else k.tubeLen) + dir * out
+                val tall = (12.0 - 9.0 * i / 20) * (1 + 0.15 * sin(1.7 * i))
+                IntArray(3) { j ->
+                    val l = side * (FUNNEL_HALF + FUNNEL_FLARE * out + 3.0 * j)
+                    val x = k.ax + k.dx * along + k.dz * l; val z = k.az + k.dz * along - k.dx * l
+                    b.v(x, groundHeight(x, z) + if (j == 1) tall else -0.5, z, k.dz * (j - 1.0) * side, 1.0, -k.dx * (j - 1.0) * side)
+                }
+            }
+            for (i in 0 until 20) for (j in 0 until 2) b.quad(rows[i][j], rows[i + 1][j], rows[i + 1][j + 1], rows[i][j + 1])
+        }
         return b.build()
     }
 
@@ -383,19 +401,16 @@ object WorldGeo {
     /** A lake's glass tube: a cylinder of TUBE_R round its way, its axis TUBE_AXIS over the ground under it: half buried in the lake's bottom. */
     fun tube(k: Lake): MeshData {
         val b = B()
-        val n = (k.tubeLen / 1.0).toInt() + 1; val seg = 32
+        val n = (k.tubeLen / 1.0).toInt() + 1; val seg = 64
         val rx = k.dz; val rz = -k.dx
         val ring = Array(n) { IntArray(seg + 1) }
         for (i in 0 until n) {
-            val u = k.tubeLen * i / (n - 1)
-            val bend = World.tubeBend(k, u - k.tubeLen / 2)
-            val ax = k.ax + k.dx * u + k.dz * bend; val az = k.az + k.dz * u - k.dx * bend
-            val ay = World.tubeAxisY(k, u)   // (2.2.0: the pipe lies on its pad: the lake's bowl under a level strip)
+            val (p, _, rt, up) = World.tubeFrame(k, k.tubeLen * i / (n - 1))
             for (j in 0..seg) {
                 val a = 2 * PI * j / seg
                 val l = cos(a) * TUBE_R; val h = sin(a) * TUBE_R
-                val x = ax + rx * l; val z = az + rz * l
-                ring[i][j] = b.v(x, ay + h, z, x - ax, h, z - az)
+                val ox = rt[0] * l + up[0] * h; val oy = up[1] * h; val oz = rt[2] * l + up[2] * h
+                ring[i][j] = b.v(p[0] + ox, p[1] + oy, p[2] + oz, ox, oy, oz)
             }
         }
         for (i in 0 until n - 1) for (j in 0 until seg) b.quad(ring[i][j], ring[i + 1][j], ring[i + 1][j + 1], ring[i][j + 1])
@@ -417,10 +432,8 @@ object WorldGeo {
         val out = ArrayList<DoubleArray>()
         var u = 6.0
         while (u < k.tubeLen - 4) {
-            val bend = World.tubeBend(k, u - k.tubeLen / 2)
-            val ax = k.ax + k.dx * u + k.dz * bend; val az = k.az + k.dz * u - k.dx * bend
-            out += doubleArrayOf(ax, World.tubeAxisY(k, u), az)
-            u += 12.0   // (2.1.0: a tube twice as wide has a ring every 12 m, it was 6)
+            out += doubleArrayOf(u)
+            u += 24.0   // (2.1.0: a tube twice as wide has a ring every 12 m, it was 6)
         }
         return out
     }

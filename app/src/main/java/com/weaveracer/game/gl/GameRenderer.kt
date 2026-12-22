@@ -2035,12 +2035,14 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val lakes = World.lakesNear(s.x, s.z, 170.0, 4)
         if (lakes.isEmpty()) return
         val disk = diskMesh ?: Mesh(WorldGeo.disk(), 1).also { diskMesh = it }
-        val ring = ringMesh ?: Mesh(Geo.torus(1f, .035f, 8, 32), 1).also { ringMesh = it }
+        val ring = ringMesh ?: Mesh(Geo.torus(1f, .012f, 8, 72), 1).also { ringMesh = it }
         GL.glUseProgram(litProg)
         // the rings first (solid metal), then the glass and the water over them
         material(litProg, Palette.ringMetal, rough = .35f, metal = .7f)
         for (k in lakes) if (k.tube) for (p in WorldGeo.tubeRings(k)) {
-            Mat.compose(parent, 0, p[0], p[1], p[2], 0.0, kotlin.math.atan2(k.dx, k.dz), 0.0, Mat.XYZ, TUBE_R + .05, TUBE_R + .05, 1.0)
+            val (c, way, rt, up) = World.tubeFrame(k, p[0]); val sc = TUBE_R + .05
+            for (i in 0..2) { parent[i] = (rt[i] * sc).toFloat(); parent[4 + i] = (up[i] * sc).toFloat(); parent[8 + i] = way[i].toFloat(); parent[12 + i] = c[i].toFloat() }
+            parent[3] = 0f; parent[7] = 0f; parent[11] = 0f; parent[15] = 1f
             uploadOne(ring, parent)
         }
         GL.glEnable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA); GL.glDepthMask(false)

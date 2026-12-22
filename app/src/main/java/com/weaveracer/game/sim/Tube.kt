@@ -36,14 +36,16 @@ object Tube {
 
     /** The pod's centre (x, z, y) at [u] m along the pipe of [k], angle [th] round it, [dir] +1 along the course, -1 against it. */
     fun centre(k: Lake, u: Double, th: Double, dir: Double): DoubleArray {
-        val off = dir * TUBE_RIDE * sin(th) - World.tubeBend(k, u - k.tubeLen / 2)
-        return doubleArrayOf(k.ax + k.dx * u - k.dz * off, k.az + k.dz * u + k.dx * off, k.let { World.tubeAxisY(it, u) } - TUBE_RIDE * cos(th))
+        val (p, _, rt, up) = World.tubeFrame(k, u)
+        val side = dir * TUBE_RIDE * sin(th); val rise = -TUBE_RIDE * cos(th)
+        return doubleArrayOf(p[0] + rt[0] * side + up[0] * rise, p[2] + rt[2] * side + up[2] * rise, p[1] + up[1] * rise)
     }
 
     /** The pod has come into the pipe: where round it, how fast, which way, and its nose, taken from how it was going. */
     fun begin(b: PodBody, k: Lake) {
         val r = b.race
-        val (_, l) = World.tubeLocal(k, b.x, b.z)
+        val (u0, l) = World.tubeLocal(k, b.x, b.z)
+        r.tubeU = u0
         val v = hypot(r.vx, r.vz)
         r.tubeDir = if (r.vx * k.dx + r.vz * k.dz >= 0.0) 1.0 else -1.0
         r.tubeV = v
@@ -65,7 +67,7 @@ object Tube {
     /** One substep along and round the pipe at the pod's speed; sets the pod's place, heading and velocity from it. */
     fun move(b: PodBody, k: Lake, sub: Double) {
         val r = b.race
-        val (u0, _) = World.tubeLocal(k, b.x, b.z)
+        val u0 = r.tubeU
         val dir = r.tubeDir
         val v = r.tubeV
         val u = u0 + dir * v * cos(r.tubeAl) * sub
@@ -79,7 +81,7 @@ object Tube {
             r.tubeAl -= r.tubeAl * min(1.0, 4.0 * w * sub)
         }
         th = wrap(th)
-        r.tubeTh = th
+        r.tubeTh = th; r.tubeU = u
         val c = centre(k, u, th, dir)
         val y = c[2] - LIFT
         r.vy = ((y - r.y) / sub).coerceIn(-60.0, 60.0)

@@ -210,14 +210,14 @@ object Courses {
             pads = doubleArrayOf(335.0, 870.0, 1105.0, 1500.0)),
         // 4: mountain adventure
         CourseSpec("Canyon Run",
-            corners = listOf(c(-430.0, -120.0, 90.0), c(-60.0, -270.0, 100.0), c(420.0, -170.0, 100.0), c(380.0, 160.0, 90.0), c(-20.0, 60.0, 100.0), c(-330.0, 230.0, 90.0)),
-            startAfter = 0, startOff = 100.0,
-            pads = doubleArrayOf(165.0, 580.0, 885.0, 1040.0, 1790.0),   // (2.2.0: the one before the lake moved out of the tube, which is 252 m long now)
-            canyons = listOf(CanyonSpec(1, 245.0, 1.1, listOf(-25.0 to 1, 30.0 to -1))),
-            ramps = listOf(RampSpec(110.0, lanes(-12.0, 12.0)), RampSpec(830.0, lanes(-13.0, 0.0, 13.0)), RampSpec(1820.0, lanes(-12.0, 12.0)), RampSpec(1885.0, lanes(0.0))),
-            lakes = listOf(LakeSpec(1190.0, 135.0)),   // (2.3.0: three times the 36 m, so the 3x longer tube lies in it from shore to shore: the straight there is 290 m)
-            reliefs = listOf(ReliefSpec(140.0, 45.0, 6.0, false), ReliefSpec(833.0, 68.0, 10.0, false), ReliefSpec(1520.0, 80.0, 12.0, false),
-                ReliefSpec(1848.0, 82.0, 10.0, false))),
+            corners = listOf(c(-774.0, -216.0, 162.0), c(-108.0, -486.0, 180.0), c(756.0, -306.0, 180.0), c(684.0, 288.0, 162.0), c(-36.0, 108.0, 180.0), c(-594.0, 414.0, 162.0)),
+            startAfter = 0, startOff = 180.0,
+            pads = doubleArrayOf(297.0, 1044.0, 1593.0, 1872.0, 3222.0),   // (2.2.0: the one before the lake moved out of the tube, which is 252 m long now)
+            canyons = listOf(CanyonSpec(1, 441.0, 1.1, listOf(-25.0 to 1, 30.0 to -1))),
+            ramps = listOf(RampSpec(198.0, lanes(-12.0, 12.0)), RampSpec(1494.0, lanes(-13.0, 0.0, 13.0)), RampSpec(3276.0, lanes(-12.0, 12.0)), RampSpec(3393.0, lanes(0.0))),
+            lakes = listOf(LakeSpec(2142.0, 240.0)),   // (2.3.0: three times the 36 m, so the 3x longer tube lies in it from shore to shore: the straight there is 290 m)
+            reliefs = listOf(ReliefSpec(252.0, 45.0, 6.0, false), ReliefSpec(1499.4, 68.0, 10.0, false), ReliefSpec(2736.0, 80.0, 12.0, false),
+                ReliefSpec(3326.4, 82.0, 10.0, false))),
     )
 
     val count get() = specs.size
@@ -351,7 +351,7 @@ object Courses {
                 val px = xs[j] - k.x; val pz = zs[j] - k.z
                 val up = px * k.dx + pz * k.dz
                 if (abs(up) > 0.75 * k.r || abs(px * k.dz - pz * k.dx) > 5.0) continue
-                val b = 16.0 * kotlin.math.sin(Math.PI * up / (0.75 * k.r)) * (1 + kotlin.math.cos(Math.PI * up / (0.75 * k.r))) / 1.3
+                val b = 30.0 * kotlin.math.sin(Math.PI * up / (0.75 * k.r)) * (1 + kotlin.math.cos(Math.PI * up / (0.75 * k.r))) / 1.3
                 xs[j] += k.dz * b; zs[j] -= k.dx * b; bent += j
             }
             for (j in bent) {

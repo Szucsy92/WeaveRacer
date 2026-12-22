@@ -11,7 +11,7 @@ object Arches {
         listOf(Arch(250.0, 27.0, 16.0, 3.0, 3.0, 1.0), Arch(1000.0, 27.0, 14.0, 4.5, 18.0, 2.0)),
         listOf(Arch(240.0, 28.0, 18.0, 2.6, 2.5, 3.0), Arch(740.0, 30.0, 16.0, 3.0, 3.0, 4.0), Arch(1210.0, 27.0, 19.0, 2.4, 2.5, 5.0)),
         listOf(Arch(230.0, 26.0, 15.0, 5.0, 5.0, 6.0), Arch(720.0, 28.0, 17.0, 4.0, 4.0, 7.0)),
-        listOf(Arch(420.0, 29.0, 17.0, 5.0, 4.0, 8.0), Arch(1350.0, 27.0, 15.0, 5.5, 22.0, 9.0)))
+        listOf(Arch(756.0, 29.0, 17.0, 5.0, 4.0, 8.0), Arch(2430.0, 27.0, 15.0, 5.5, 22.0, 9.0)))
 
     val current: List<Arch> get() = if (World.courseMode) all.getOrElse(RaceTrack.index) { emptyList() } else emptyList()
 
