@@ -508,9 +508,10 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // to hang in the air as sharp spikes. Sinking by slope x root reach seats the downhill tips in the soil; the uphill
         // side just buries a little more of the flare. Two forward differences, once per tree (the props are cached).
         val gy = groundHeight(tree.x, tree.z)
-        val slopeX = (groundHeight(tree.x + .5, tree.z) - gy) / .5
-        val slopeZ = (groundHeight(tree.x, tree.z + .5) - gy) / .5
-        val sink = min(.5, hypot(slopeX, slopeZ) * 1.5 * tree.scale)
+        // the lowest ground under the roots' reach (four points round the trunk): the tree is seated there, whatever the slope
+        val reach = 1.0 * tree.scale
+        val low = minOf(groundHeight(tree.x + reach, tree.z), groundHeight(tree.x - reach, tree.z), groundHeight(tree.x, tree.z + reach), groundHeight(tree.x, tree.z - reach))
+        val sink = (gy - low + .06).coerceIn(0.0, .9)
         val base = gy - 1.1 - sink
         val species = floor(h(200) * 3).toInt().coerceIn(0, 2)
         val shape = floor(h(300) * SHAPES).toInt().coerceIn(0, SHAPES - 1)

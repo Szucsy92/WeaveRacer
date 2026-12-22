@@ -173,7 +173,9 @@ class EffectsModel {
         clock += min(delta, .1)
         out.boostFx = boostFxEnvelope(s) * BOOST_FX_STRENGTH
         if (s.mode.pod && s.race.splash > 0) blur += s.race.splash * 1.3   // (through a waterfall: the water runs off the view)
-        out.blur = blur; out.glitch = glitch; out.lens = lens + gateLens; out.warp = warp; out.flash = flash
+        out.blur = blur; out.glitch = glitch; val bAge = s.elapsed - s.race.bounceAt
+        val bounceLens = if (s.mode.pod && bAge >= 0.0 && bAge < 0.35) sin(PI * bAge / 0.35) * 0.5 * s.race.bounceK else 0.0   // the lens swells as the pod rolls off a wall
+        out.lens = lens + gateLens + bounceLens; out.warp = warp; out.flash = flash
         out.hue = hueNow; out.time = clock
     }
 }

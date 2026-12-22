@@ -274,6 +274,7 @@ class RaceState {
     // ramp's lip), how long it has been in the air, the moment and strength of its last landing, and whether it is in a lake's tube
     var y = 0.0; var vy = 0.0; var groundPrev = 0.0; var air = 0.0
     var landAt = -99.0; var landV = 0.0
+    var bounceAt = -99.0; var bounceK = 0.0   // the last roll back off a wall (the lens effect reads it)
     var inTube = false
     /** (2.2.0) Rolling in a lake's glass tube (see [Tube]): whether it is, the angle round the pipe (0 floor, pi roof, + to the right), the nose's angle off the way, the speed, the way (+1 with the course). */
     var stuckX = 0.0; var stuckZ = 0.0; var stuckAt = 0.0; var slowX = 0.0; var slowZ = 0.0; var slowAt = 0.0; var exitRoll = 0.0; var tubeU = 0.0; var tubeLake: Lake? = null; var tubeOn = false; var tubeTh = 0.0; var tubeAl = 0.0; var tubeV = 0.0; var tubeDir = 1.0
@@ -716,6 +717,28 @@ fun unstick(b: PodBody, ride: Boolean, pace: Double) {
     r.slowX = b.x; r.slowZ = b.z; r.slowAt = now
 }
 
+/**
+ * A wall, steep or leaning: the pod glances off it and rolls on forward along it, with a low hop (an arc, a third of a ramp's jump), never
+ * thrown back. [sp0] is its speed before the hit: a glancing hit keeps nearly all of it, a head-on one about half, turned along the wall.
+ */
+private fun rockBounce(b: PodBody, nx: Double, nz: Double, hit: Double, sp0: Double, now: Double) {
+    val r = b.race
+    if (hit < 2.5 || sp0 < 1e-6 || now - r.bounceAt < 0.25) return
+    val k = (hit / 14.0).coerceIn(0.0, 1.0)
+    val fx = -sin(b.heading); val fz = -cos(b.heading)
+    var tx = -nz; var tz = nx
+    val d = tx * fx + tz * fz
+    if (abs(d) < 0.05) {
+        val side = if (r.steerNow < 0) -1.0 else 1.0
+        if ((tx * cos(b.heading) - tz * sin(b.heading)) * side < 0) { tx = -tx; tz = -tz }
+    } else if (d < 0) { tx = -tx; tz = -tz }
+    val keep = 0.92 - 0.35 * (hit / sp0).coerceIn(0.0, 1.0)
+    r.vx = tx * sp0 * keep; r.vz = tz * sp0 * keep
+    r.vy = max(r.vy, 2.5 + 3.5 * k)   // 0.3 to 0.9 m high at this gravity
+    r.y += 0.06                        // off the ground, so the next step flies and does not take the ground's own rate
+    r.bounceAt = now; r.bounceK = k
+}
+
 fun podWorld(b: PodBody, sub: Double, now: Double): Double {
     val r = b.race
     var hit = 0.0
@@ -736,15 +759,17 @@ fun podWorld(b: PodBody, sub: Double, now: Double): Double {
         if (v > 1e-6 && !Cave.hill.blocked(s, l, feet, Cave.BODY) && !Cave.hill.blocked(ns, nl, feet, Cave.BODY) &&
             !Cave.hill.passes(s, l, feet, ns, nl, feet, Cave.BODY)) {
             b.x = px; b.z = pz
-            hit = slideAlong(b, -r.vx / v, -r.vz / v, sub)
+            hit = slideAlong(b, -r.vx / v, -r.vz / v, sub); rockBounce(b, -r.vx / v, -r.vz / v, hit, v, now)
         }
     }
     val push = World.pushOut(b.x, b.z, r.y, POD_RADIUS + POD_ROCK_MARGIN, r.inTube)
     if (push != null) {
         val (px, pz) = push
         val l = hypot(px, pz)
-        b.x += px; b.z += pz
-        if (l > 1e-9) hit = slideAlong(b, px / l, pz / l, sub)   // (wall-guided, 1.7.0: it runs on along the rock, nothing is thrown back or lost)
+        // out of the rock a little at a time (never a jump of metres): the pod is eased off the wall along its normal
+        val ease = if (l > 0.6) 0.6 / l else 1.0
+        b.x += px * ease; b.z += pz * ease
+        if (l > 1e-9) { val sp0 = hypot(r.vx, r.vz); hit = slideAlong(b, px / l, pz / l, sub); rockBounce(b, px / l, pz / l, hit, sp0, now) }   // (wall-guided, 1.7.0: it runs on along the rock, nothing is thrown back or lost)
     }
     r.inTube = World.tubeState(b.x, b.z, r.y, r.inTube)
     if (World.inFall(b.x, b.z, r.y)) r.splash = 0.9
