@@ -193,9 +193,9 @@ object WorldGeo {
             b.quad(rv(sa, la, true), rv(sb, lb, true), rv(sb, lb, false), rv(sa, la, false))
         }
         // the jump inside
-        for (lip in h.lips) for (i in 0 until 8) for (j in 0 until 13) {
+        for (lip in h.lips) for (i in 0 until 8) for (j in 0 until 19) {
             val s0 = lip - 13.0 + 13.0 * i / 8; val s1 = lip - 13.0 + 13.0 * (i + 1) / 8
-            val l0 = -8.0 + j; val l1 = l0 + 1.0
+            val l0 = -11.0 + j; val l1 = l0 + 1.0
             b.quad(at(s0, l0, h.floor(s0, l0), 1.0), at(s1, l0, h.floor(s1, l0), 1.0), at(s1, l1, h.floor(s1, l1), 1.0), at(s0, l1, h.floor(s0, l1), 1.0))
         }
         // the halls' ledges

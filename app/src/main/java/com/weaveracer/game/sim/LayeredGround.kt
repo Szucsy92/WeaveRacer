@@ -91,7 +91,7 @@ class CaveHill(
     private fun ramp(kicker: Double, s: Double, l: Double): Double {
         if (kicker < 0 || s < kicker - 13.0 || s > kicker) return 0.0
         val k = (s - kicker + 13.0) / 13.0
-        return 3.0 * k * k * ReliefPiece.smooth(-8.0, -5.0, l) * (1 - ReliefPiece.smooth(2.0, 5.0, l))
+        return 3.4 * k * k * ReliefPiece.smooth(-11.0, -8.0, l) * (1 - ReliefPiece.smooth(5.0, 8.0, l))
     }
     /** The surface that carries a body whose feet were at [feet]: never jumps between levels. */
     fun support(s: Double, l: Double, feet: Double): Double {

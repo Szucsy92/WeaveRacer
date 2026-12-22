@@ -685,7 +685,7 @@ private fun DrawScope.frameGlow(c: Color, d: Float) {
 @Composable
 private fun MenuContent(ui: UiState, a: Actions, updates: UpdateController, onSettings: () -> Unit, onMulti: (() -> Unit)?) {
     val s = ui.settings
-    Column(Modifier.widthIn(max = 344.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.widthIn(max = 344.dp).fillMaxWidth().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Title(if (s.mode == GameMode.RIDE) "tap and ride!" else if (ui.phase == Phase.FALLEN) "tap and race again!" else "tap and race!") }
             IconBtn("⚙", onSettings)
@@ -710,8 +710,9 @@ private fun MenuContent(ui: UiState, a: Actions, updates: UpdateController, onSe
             else "$RACE_LAPS laps of the course against three computer pods. Tap beside this card to start. Hit the yellow pads.",
             color = Muted, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 8.dp),
         )
-        if (s.mode == GameMode.RACE) CourseCarousel(Modifier.padding(bottom = 10.dp))   // (2.7.0) the courses as cards: the one on show is raced
         Seg(listOf(Difficulty.EASY to "Easy", Difficulty.NORMAL to "Normal", Difficulty.HARD to "Hard"), s.difficulty, a.setDifficulty, fill = true, widthFraction = 0.75f)
+        Spacer(Modifier.height(10.dp))
+        if (s.mode == GameMode.RACE) CourseCarousel(Modifier.padding(bottom = 10.dp))   // (2.7.0) the courses as cards: the one on show is raced
         if (onMulti != null) {
             Spacer(Modifier.height(10.dp))
             Pill("Multiplayer  ›", on = true, onClick = onMulti)

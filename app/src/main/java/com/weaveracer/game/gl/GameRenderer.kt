@@ -2223,15 +2223,20 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 if (y > g) bRace.add(c[0] + rt[0] * l, y, c[2] + rt[2] * l, 2.2, 2.2, Palette.ringBlue, .5, y - g)
             }
         }
-        if (course) for (br in com.weaveracer.game.sim.Routes.all) {   // where the other ways go
+        // (2.7.1) a fork is a V: the markers leave the middle and go out to each way's own lane (two edges, so the way is as wide as the choice), then come back together
+        fun vlane(br: com.weaveracer.game.sim.Branch, a: Double) = br.lane(a) * ReliefPiece.smooth(br.from, br.from + 45.0, a) * (1.0 - ReliefPiece.smooth(br.to - 45.0, br.to, a))
+        if (course) for (br in com.weaveracer.game.sim.Routes.all) if (br.level != com.weaveracer.game.sim.RouteLevel.HIGH) {   // the ways to jump up to are not marked
             var a = br.from
             while (a <= br.to) {
                 var d = a - here; if (d > tr.length / 2) d -= tr.length; if (d < -tr.length / 2) d += tr.length
                 if (d > -20 && d < 320) {   // (2.7.0: seen from far ahead, so the choice can be made in good time)
-                    val i = tr.indexAt(a); val l = br.lane(a)
-                    val px = tr.xs[i] - tr.dzs[i] * l; val pz = tr.zs[i] + tr.dxs[i] * l
-                    val g = com.weaveracer.game.sim.World.surface(px, pz, false, if (br.level == com.weaveracer.game.sim.RouteLevel.HIGH) 1e9 else groundHeight(px, pz))
-                    bRace.add(px, g + .45, pz, 2.2, 1.5, forkColour(br.level), RACE_GLOW_ALPHA, .45)
+                    val i = tr.indexAt(a); val c = vlane(br, a)
+                    for (edge in -1..1 step 2) {
+                        val l = c + edge * 4.0 * ReliefPiece.smooth(br.from, br.from + 45.0, a)
+                        val px = tr.xs[i] - tr.dzs[i] * l; val pz = tr.zs[i] + tr.dxs[i] * l
+                        val g = com.weaveracer.game.sim.World.surface(px, pz, false, groundHeight(px, pz))
+                        bRace.add(px, g + .45, pz, 2.2, 1.5, forkColour(br.level), RACE_GLOW_ALPHA, .45)
+                    }
                 }
                 a += 6.0
             }
@@ -2239,9 +2244,9 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             for (e in doubleArrayOf(br.from, br.to)) {
                 var d = e - here; if (d > tr.length / 2) d -= tr.length; if (d < -tr.length / 2) d += tr.length
                 if (d < -10 || d > 360) continue
-                val i = tr.indexAt(e); val l = br.lane(e)
+                val i = tr.indexAt(e); val l = 0.0   // the beacon stands in the middle where the V opens and closes
                 val px = tr.xs[i] - tr.dzs[i] * l; val pz = tr.zs[i] + tr.dxs[i] * l
-                val g = com.weaveracer.game.sim.World.surface(px, pz, false, if (br.level == com.weaveracer.game.sim.RouteLevel.HIGH) 1e9 else groundHeight(px, pz))
+                val g = com.weaveracer.game.sim.World.surface(px, pz, false, groundHeight(px, pz))
                 val pulse = .75 + .25 * sin(t * 4.0 + e)
                 for (h in 0 until 10) bRace.add(px, g + 1.2 + h * 1.9, pz, 2.4, 2.4, forkColour(br.level), RACE_GLOW_ALPHA * pulse * (1.0 - h * .06), 1.0)
             }
