@@ -8,6 +8,9 @@ package com.weaveracer.game.gl
 import com.weaveracer.game.sim.TUBE_R
 import com.weaveracer.game.sim.SHORE_JUMP
 import com.weaveracer.game.sim.SHORE_WIDE
+import com.weaveracer.game.sim.FUNNEL_LEN
+import com.weaveracer.game.sim.FUNNEL_HALF
+import com.weaveracer.game.sim.FUNNEL_FLARE
 import com.weaveracer.game.sim.TUBE_AXIS
 import com.weaveracer.game.sim.PolarGround
 import com.weaveracer.game.sim.ReliefPiece
@@ -161,6 +164,18 @@ float gh(float x, float z) {
     float a = 3.14159265 * tu / h;
     float l = abs(q.x * d.y - q.y * d.x - (abs(tu) < h ? uLakeShape.y * sin(a) * (1.0 + cos(a)) / 1.3 : 0.0));
     g += ${SHORE_JUMP} * (1.0 - smoothstep(0.0, 1.0, e)) * smoothstep(32.0, 50.0, l);
+  }
+  for (int i = 0; i < 4; i++) {   // the banks at the mouths (World.bank)
+    vec4 k = uLake[i];
+    vec4 d = uTube[i];
+    if (k.z <= 0.0 || d.z < 0.5 || uLakeShape.y <= 0.0) continue;
+    vec2 q = vec2(x, z) - k.xy;
+    float out_ = abs(q.x * d.x + q.y * d.y) - d.w;
+    if (out_ <= 0.0 || out_ >= ${FUNNEL_LEN}) continue;
+    float c = (abs(q.x * d.y - q.y * d.x) - ${FUNNEL_HALF} - ${FUNNEL_FLARE} * out_) / 18.0;
+    if (c <= 0.0 || c >= 1.0) continue;
+    float w = sin(3.14159265 * c);
+    g += 3.0 * w * w * smoothstep(0.0, 1.0, out_ / 12.0) * (1.0 - smoothstep(0.0, 1.0, out_ / ${FUNNEL_LEN}));
   }
   return g;
 }

@@ -56,7 +56,7 @@ const val MOUTH_ZONE = 12.0
 const val SHORE_JUMP = 3.5   // the lip round a course lake (m)
 const val SHORE_WIDE = 14.0  // its slope, to each side (m)
 const val CAVE_OUT = 24.0   // how far the cave reaches out in front of a mouth (m)
-const val FUNNEL_LEN = 100.0
+const val FUNNEL_LEN = 60.0
 const val FUNNEL_HALF = 12.0
 const val FUNNEL_FLARE = 0.3
 const val TUBE_RIDE = 9.5
@@ -355,6 +355,18 @@ object World {
         return SHORE_JUMP * (1 - smoothUnit(e)) * smoothUnit((abs(l) - 32.0) / 18.0)
     }
 
+    /** The low, smooth banks leading into the mouths: ground, never a wall. Also in GLSL. */
+    fun bank(k: Lake, x: Double, z: Double): Double {
+        if (!courseMode || !k.tube) return 0.0
+        val (u, l) = tubeLocal(k, x, z)
+        val out = if (u < k.tubeLen / 2) -u else u - k.tubeLen
+        if (out <= 0.0 || out >= FUNNEL_LEN) return 0.0
+        val c = (abs(l) - FUNNEL_HALF - FUNNEL_FLARE * out) / 18.0
+        if (c <= 0.0 || c >= 1.0) return 0.0
+        val w = kotlin.math.sin(Math.PI * c)
+        return 3.0 * w * w * smoothUnit(out / 12.0) * (1 - smoothUnit(out / FUNNEL_LEN))
+    }
+
     fun lakeBasin(k: Lake, x: Double, z: Double, g: Double): Double {
         val u = hypot(x - k.x, z - k.z) / k.r
         if (u >= 1) return g
@@ -374,7 +386,7 @@ object World {
             for (p in cr.reliefs) g += p.rise(x, z)
             cr.polar?.let { g += PolarGround.rise(it, cr.polarRelief, x, z) }
         }
-        for (k in c.lakes) g = trough(k, x, z, lakeBasin(k, x, z, flattenTube(k, x, z, g))) + shore(k, x, z)
+        for (k in c.lakes) g = trough(k, x, z, lakeBasin(k, x, z, flattenTube(k, x, z, g))) + shore(k, x, z) + bank(k, x, z)
         return g
     }
 
@@ -623,15 +635,6 @@ object World {
                 if (abs(l) <= TUBE_R - 0.5) return null
                 val d = (TUBE_R - 0.5 - abs(l)) * sign(l); return Pair(k.dz * d, -k.dx * d)
             }
-        }
-        if (courseMode && !inTube) for (k in cellAt(x, z).lakes) {   // the funnel into both mouths
-            if (!k.tube) continue
-            val (u, l) = tubeLocal(k, x, z)
-            val out = if (u < k.tubeLen / 2) -u else u - k.tubeLen
-            if (out < -6.0 || out > FUNNEL_LEN) continue
-            val half = FUNNEL_HALF + FUNNEL_FLARE * maxOf(out, 0.0)
-            if (abs(l) <= half - rad || abs(l) > half + 14.0 + rad) continue
-            val d = (if (abs(l) > half + 7.0) half + 14.0 + rad - abs(l) else half - rad - abs(l)) * sign(l); return Pair(k.dz * d, -k.dx * d)
         }
         if (!inTube) for (k in cellAt(x, z).lakes) {   // (2.2.0) the glass is a wall from outside: a pod on the ground goes in at the mouths, not through the side
             if (!k.tube) continue

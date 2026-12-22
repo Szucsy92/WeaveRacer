@@ -276,7 +276,7 @@ class RaceState {
     var landAt = -99.0; var landV = 0.0
     var inTube = false
     /** (2.2.0) Rolling in a lake's glass tube (see [Tube]): whether it is, the angle round the pipe (0 floor, pi roof, + to the right), the nose's angle off the way, the speed, the way (+1 with the course). */
-    var exitRoll = 0.0; var tubeU = 0.0; var tubeLake: Lake? = null; var tubeOn = false; var tubeTh = 0.0; var tubeAl = 0.0; var tubeV = 0.0; var tubeDir = 1.0
+    var stuckX = 0.0; var stuckZ = 0.0; var stuckAt = 0.0; var slowX = 0.0; var slowZ = 0.0; var slowAt = 0.0; var exitRoll = 0.0; var tubeU = 0.0; var tubeLake: Lake? = null; var tubeOn = false; var tubeTh = 0.0; var tubeAl = 0.0; var tubeV = 0.0; var tubeDir = 1.0
     /** (s) left of the splash of a waterfall it went through (the screen blurs with it). */
     var splash = 0.0
 
@@ -535,6 +535,7 @@ fun stepRace(s: Simulation, steering: Double, dt: Double) {
         podCrash(s, sub)
         podBumps(s)
     }
+    unstick(s, ride, raceCruise(s))
     for (rv in s.rivals) if (rv.caughtT >= 0.0) { rv.caughtT += dt; if (rv.caughtT >= FOLLOW_CATCH_FX) rv.caughtT = -1.0 }
     s.stride += r.speed * dt * 0.35   // (the hover's hum and sway run on this)
     if (ride) { r.index = RaceTrack.nearest(s.x, s.z, r.index); return }   // (no course in the free ride: no laps, no pads)
@@ -571,6 +572,7 @@ fun stepRace(s: Simulation, steering: Double, dt: Double) {
             podWorld(rv, sub, s.elapsed)
             aiTrunks(rv, sub)
         }
+        unstick(rv, false, raceCruise(s))
         progress(rv, null)
     }
     rivalBumps(s)
@@ -690,6 +692,30 @@ private fun slideAlong(b: PodBody, nx: Double, nz: Double, sub: Double, keepSpee
  * vertical speed, so where the ground falls away (a ramp's lip, a crest) it flies on under gravity until it comes down. Returns how hard
  * it hit the rock (m/s into it), 0 for none.
  */
+/** Less than 3 m in a second, whatever holds it (rock, trunk, slope, glass): back onto the way, rolling. */
+fun unstick(b: PodBody, ride: Boolean, pace: Double) {
+    val r = b.race
+    val now = r.time
+    if (hypot(b.x - r.stuckX, b.z - r.stuckZ) > 3.0 || now < r.stuckAt) { r.stuckX = b.x; r.stuckZ = b.z; r.stuckAt = now }
+    // bouncing to and fro in a corner moves more than 3 m each time, so a longer look as well: under 10 m in 3 s
+    if (hypot(b.x - r.slowX, b.z - r.slowZ) > 10.0 || now < r.slowAt) { r.slowX = b.x; r.slowZ = b.z; r.slowAt = now }
+    if (now - r.stuckAt < 1.0 && now - r.slowAt < 3.0) return
+    val v = max(pace, 12.0)
+    if (r.tubeOn) { r.tubeAl = 0.0; r.tubeV = v }
+    else {
+        if (ride) { b.heading += PI; b.x -= sin(b.heading) * 6.0; b.z -= cos(b.heading) * 6.0 }
+        else {
+            val i = (RaceTrack.nearest(b.x, b.z, r.index) + 6) % RaceTrack.size
+            b.x = RaceTrack.xs[i]; b.z = RaceTrack.zs[i]
+            b.heading = atan2(-RaceTrack.dxs[i], -RaceTrack.dzs[i])
+        }
+        r.settle(b.x, b.z)
+        r.vx = -sin(b.heading) * v; r.vz = -cos(b.heading) * v
+    }
+    r.stuckX = b.x; r.stuckZ = b.z; r.stuckAt = now
+    r.slowX = b.x; r.slowZ = b.z; r.slowAt = now
+}
+
 fun podWorld(b: PodBody, sub: Double, now: Double): Double {
     val r = b.race
     var hit = 0.0

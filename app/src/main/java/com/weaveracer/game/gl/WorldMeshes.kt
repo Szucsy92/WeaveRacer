@@ -269,22 +269,6 @@ object WorldGeo {
         }
         join(inner[0], outer[0])   // the front lip
         for (j in 0 until m) join(outer[j], outer[j + 1])
-        // the banks: a hump across, falling to nothing at the far end
-        for (side in intArrayOf(-1, 1)) {
-            val rows = Array(33) { i ->
-                val q = i / 32.0
-                val out = FUNNEL_LEN * q
-                val u = mouth - dir * out
-                val tall = 11.0 * cos(PI / 2 * q).pow(1.4) * (1 + 0.18 * sin(17 * q + side))
-                IntArray(9) { j ->
-                    val c = j / 8.0
-                    val l = side * (FUNNEL_HALF + FUNNEL_FLARE * out + 13.0 * c)
-                    val x = k.ax + k.dx * u + k.dz * l; val zz = k.az + k.dz * u - k.dx * l
-                    at(u, l, groundHeight(x, zz) - 0.4 + tall * sin(PI * c).pow(1.3), 1.0)
-                }
-            }
-            for (i in 0 until 32) for (j in 0 until 8) b.quad(rows[i][j], rows[i + 1][j], rows[i + 1][j + 1], rows[i][j + 1])
-        }
         if (end == 0) for (r in 0 until 70) {
             val u = k.tubeLen * (0.1 + 0.8 * ((r * 0.618) % 1.0))
             val l = (if (r % 2 == 0) 1 else -1) * (TUBE_R + 9.0 + (r * 37 % 61)) + World.tubeBend(k, u - k.tubeLen / 2)
