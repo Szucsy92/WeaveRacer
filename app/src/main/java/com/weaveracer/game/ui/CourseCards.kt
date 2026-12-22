@@ -100,7 +100,7 @@ fun CourseCarousel(modifier: Modifier = Modifier) {
     var acc by remember { mutableIntStateOf(0) }
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(16.dp)).border(1.dp, Violet.copy(alpha = .55f), RoundedCornerShape(16.dp))
+            Modifier.fillMaxWidth().height(140.dp).clip(RoundedCornerShape(16.dp)).border(1.dp, Violet.copy(alpha = .55f), RoundedCornerShape(16.dp))
                 .pointerInput(count) {
                     detectHorizontalDragGestures(
                         onDragStart = { acc = 0 }, onDragCancel = { acc = 0 },
@@ -123,9 +123,9 @@ fun CourseCarousel(modifier: Modifier = Modifier) {
                 drawPath(path, Color(0xFFF1E4FF), style = Stroke(width = 1.1.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
                 if (p.line.size >= 2) drawCircle(Color.White, 4.dp.toPx(), at(p.line[0], p.line[1]))   // the start
             }
-            Column(Modifier.padding(14.dp).fillMaxWidth(.46f)) {
+            Column(Modifier.padding(10.dp).fillMaxWidth(.5f)) {
                 Text(Courses.specs[page].name, color = CardText, fontSize = 19.sp, fontWeight = FontWeight.Medium)
-                Text(look.line, color = CardMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp), lineHeight = 14.sp)
+                Text(look.line, color = CardMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp), lineHeight = 14.sp, maxLines = 2)
                 Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     for (c in (pv?.chips ?: emptyList()).take(2)) Chip(c)
                 }
@@ -141,7 +141,6 @@ fun CourseCarousel(modifier: Modifier = Modifier) {
             }
             Text("›", color = CardText, fontSize = 24.sp, modifier = Modifier.clickable { go(1) }.padding(horizontal = 10.dp))
         }
-        Text("Swipe the card for another course", color = CardMuted, fontSize = 10.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 2.dp))
     }
 }
 

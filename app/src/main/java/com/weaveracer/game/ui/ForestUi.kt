@@ -685,37 +685,36 @@ private fun DrawScope.frameGlow(c: Color, d: Float) {
 @Composable
 private fun MenuContent(ui: UiState, a: Actions, updates: UpdateController, onSettings: () -> Unit, onMulti: (() -> Unit)?) {
     val s = ui.settings
-    Column(Modifier.widthIn(max = 344.dp).fillMaxWidth().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+    // (2.7.2) no free ride for now: the menu is the race's alone, in two columns so it all fits the landscape screen with no scrolling
+    Column(Modifier.widthIn(max = 640.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Title(if (s.mode == GameMode.RIDE) "tap and ride!" else if (ui.phase == Phase.FALLEN) "tap and race again!" else "tap and race!") }
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Title(if (ui.phase == Phase.FALLEN) "tap and race again!" else "tap and race!") }
             IconBtn("⚙", onSettings)
         }
-        Spacer(Modifier.height(8.dp))
-        val rh = ui.race
-        // after a race: where everyone came in; else the last race, the record and the fastest lap
-        if (rh != null && rh.finished && rh.board.size > 1) ResultBoard(rh.board)
-        else if (rh != null) {
-            val last = if (rh.finished) rh.finishTime else if (s.raceLastMs > 0) s.raceLastMs / 1000.0 else -1.0
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                TimeScore("Last", last, Modifier.weight(1f))
-                TimeScore("Record", rh.recordTime, Modifier.weight(1f))
-                TimeScore("Best lap", rh.recordLap, Modifier.weight(1f))
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                val rh = ui.race
+                // after a race: where everyone came in; else the last race, the record and the fastest lap
+                if (rh != null && rh.finished && rh.board.size > 1) ResultBoard(rh.board)
+                else if (rh != null) {
+                    val last = if (rh.finished) rh.finishTime else if (s.raceLastMs > 0) s.raceLastMs / 1000.0 else -1.0
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TimeScore("Last", last, Modifier.weight(1f))
+                        TimeScore("Record", rh.recordTime, Modifier.weight(1f))
+                        TimeScore("Best lap", rh.recordLap, Modifier.weight(1f))
+                    }
+                }
+                UpdateBanner(updates)
+                Spacer(Modifier.height(8.dp))
+                Seg(listOf(Difficulty.EASY to "Easy", Difficulty.NORMAL to "Normal", Difficulty.HARD to "Hard"), s.difficulty, a.setDifficulty, fill = true, widthFraction = 1f)
+                Text(
+                    "$RACE_LAPS laps against three computer pods. Tap beside this card to start. Hit the yellow pads.",
+                    color = Muted, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp),
+                )
+                if (onMulti != null) Pill("Multiplayer  ›", on = true, onClick = onMulti)
             }
-        }
-        UpdateBanner(updates)
-        Spacer(Modifier.height(12.dp))
-        Seg(listOf(GameMode.RIDE to "Free ride", GameMode.RACE to "Race"), s.mode, a.setMode, fill = true, widthFraction = 0.75f)
-        Text(
-            if (s.mode == GameMode.RIDE) "The open world: hills, ramps, canyons, tunnels, waterfalls, lakes with glass tubes under them. Tap beside this card to start."
-            else "$RACE_LAPS laps of the course against three computer pods. Tap beside this card to start. Hit the yellow pads.",
-            color = Muted, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 8.dp),
-        )
-        Seg(listOf(Difficulty.EASY to "Easy", Difficulty.NORMAL to "Normal", Difficulty.HARD to "Hard"), s.difficulty, a.setDifficulty, fill = true, widthFraction = 0.75f)
-        Spacer(Modifier.height(10.dp))
-        if (s.mode == GameMode.RACE) CourseCarousel(Modifier.padding(bottom = 10.dp))   // (2.7.0) the courses as cards: the one on show is raced
-        if (onMulti != null) {
-            Spacer(Modifier.height(10.dp))
-            Pill("Multiplayer  ›", on = true, onClick = onMulti)
+            CourseCarousel(Modifier.weight(1.15f))   // (2.7.0) the courses as cards: the one on show is raced
         }
     }
 }

@@ -66,7 +66,7 @@ data class Settings(
     val touch: Boolean = false,
     val anyOrientation: Boolean = false,
     val difficulty: Difficulty = Difficulty.EASY,
-    val mode: GameMode = GameMode.RIDE,
+    val mode: GameMode = GameMode.RACE,
     val mood: ForestMood = ForestMood.MANUAL,
     val christmas: ChristmasMode = ChristmasMode.AUTO,
     /** Time of day for the manual mode: 0 night, .25 dawn, .5 day, .75 dusk, 1 night. */
@@ -136,7 +136,7 @@ class SettingsRepo(private val context: Context) {
             touch = p[K.touch] ?: false,
             anyOrientation = p[K.orient] ?: false,
             difficulty = p.enumOf(K.difficulty, Difficulty.EASY),
-            mode = p.enumOf(K.mode, GameMode.RIDE).let { if (it.pod) it else GameMode.RIDE },
+            mode = GameMode.RACE,   // (2.7.2: no free ride for now)
             // Older installs stored NIGHT / DAY / AUTO: NIGHT and DAY become a fixed time of day.
             mood = if (p[K.mood] == "AUTO") ForestMood.AUTO else ForestMood.MANUAL,
             christmas = p.enumOf(K.christmas, ChristmasMode.AUTO),
