@@ -44,7 +44,7 @@ object Palette {
 
     // Race (0.1.0): the course's edge lights (blue on the left, amber on the right, white-hot cores), the start line, the boost pads, and
     // the pod's two engines (their exhaust, orange while boosting) with the crackling beam between them.
-    val raceLeft = lin(0x2f8cff); val raceRight = lin(0xffa02a); val raceCore = lin(0xfff4e0)
+    val raceLeft = lin(0x8a2bff); val raceRight = lin(0xd13bff); val ringBlue = lin(0x2f8cff); val raceCore = lin(0xfff4e0)
     val raceLine = lin(0xf2f2f2); val racePad = lin(0xeaff40)
     /** The open world (0.3.0): rock, the lakes' water, the tube's glass and rings, the waterfalls' streaks and spray, the ramps' lights. */
     val rock = lin(0x7c7a74); val water = lin(0x1c619c); val glass = lin(0xbfe8f0); val ringMetal = lin(0x30343a)

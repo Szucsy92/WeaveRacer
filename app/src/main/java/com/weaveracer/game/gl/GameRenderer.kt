@@ -2213,7 +2213,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 val a = j * PI / 32; val l = cos(a) * (com.weaveracer.game.sim.TUBE_R + .25); val h = sin(a) * (com.weaveracer.game.sim.TUBE_R + .25)
                 val y = c[1] + up[1] * h
                 val g = groundHeight(c[0] + rt[0] * l, c[2] + rt[2] * l)
-                if (y > g) bRace.add(c[0] + rt[0] * l, y, c[2] + rt[2] * l, 2.2, 2.2, Palette.raceLeft, .5, y - g)
+                if (y > g) bRace.add(c[0] + rt[0] * l, y, c[2] + rt[2] * l, 2.2, 2.2, Palette.ringBlue, .5, y - g)
             }
         }
         if (course) for (br in com.weaveracer.game.sim.Routes.all) {   // where the other ways go

@@ -58,7 +58,7 @@ class Features(val quality: Quality, val depthOk: Boolean = true) {
     /** Negative texture LOD bias: bark and ground stay crisper at a distance. */
     val lodBias = if (r >= 1) -0.45f else -0.30f
     /** Medium and High see further before the fog closes in. */
-    val fogFarScale = if (r >= 1) 1.12f else 1f
+    val fogFarScale = if (r >= 1) 1.7f else 1.45f
 
     /** Softening of the lamp's near-field falloff (0 keeps the web look exactly). */
     val lampSoft = if (r >= 2) 2.0f else if (r >= 1) 1.5f else 0f
