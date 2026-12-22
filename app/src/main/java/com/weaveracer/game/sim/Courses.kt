@@ -215,7 +215,7 @@ object Courses {
             pads = doubleArrayOf(165.0, 580.0, 885.0, 1040.0, 1790.0),   // (2.2.0: the one before the lake moved out of the tube, which is 252 m long now)
             canyons = listOf(CanyonSpec(1, 245.0, 1.1, listOf(-25.0 to 1, 30.0 to -1))),
             ramps = listOf(RampSpec(110.0, lanes(-12.0, 12.0)), RampSpec(830.0, lanes(-13.0, 0.0, 13.0)), RampSpec(1820.0, lanes(-12.0, 12.0)), RampSpec(1885.0, lanes(0.0))),
-            lakes = listOf(LakeSpec(1190.0, 36.0)),
+            lakes = listOf(LakeSpec(1190.0, 108.0)),   // (2.3.0: three times the 36 m, so the 3x longer tube lies in it from shore to shore: the straight there is 290 m)
             reliefs = listOf(ReliefSpec(140.0, 45.0, 6.0, false), ReliefSpec(833.0, 68.0, 10.0, false), ReliefSpec(1520.0, 80.0, 12.0, false),
                 ReliefSpec(1848.0, 82.0, 10.0, false))),
     )
@@ -344,8 +344,8 @@ object Courses {
         }
         for (lk in spec.lakes) {
             val i = at(lk.s)
-            lakes += Lake(xs[i], zs[i], lk.r, World.hillHeight(xs[i], zs[i]) - 1.2, true, dxs[i], dzs[i], TUBE_LONG)
-            narrow(edge, ds, i, (2 * lk.r + 12) * TUBE_LONG / 2, 30.0, TUBE_ROOM)   // (2.1.0: what a pod can reach in the tube is TUBE_ROOM; it was the glass floor's width, more than that)
+            lakes += Lake(xs[i], zs[i], lk.r, World.hillHeight(xs[i], zs[i]) - 1.2, true, dxs[i], dzs[i])
+            narrow(edge, ds, i, lk.r + 6.0, 30.0, TUBE_ROOM)   // (2.1.0: what a pod can reach in the tube is TUBE_ROOM; it was the glass floor's width, more than that)
         }
         for ((ci, cy) in spec.canyons.withIndex()) {
             val f = canyonFrame[ci]

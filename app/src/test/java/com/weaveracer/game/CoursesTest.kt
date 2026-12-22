@@ -110,8 +110,8 @@ class CoursesTest {
                 val i = at(c, r.s); assertTrue("${c.name}: ridge too near the rest", farClearance(c, c.xs[i], c.zs[i], r.s, 160.0) > 118.0)
             }
             for (l in spec.lakes) {
-                assertTrue("${c.name}: lake at ${l.s} bends ${spread(c, l.s, (2 * l.r + 12) * TUBE_LONG / 2 + 4.0)}", spread(c, l.s, (2 * l.r + 12) * TUBE_LONG / 2 + 4.0) < 1.0)
-                val i = at(c, l.s); assertTrue("${c.name}: lake too near the rest", farClearance(c, c.xs[i], c.zs[i], l.s, 160.0) > l.r + 85.0)
+                assertTrue("${c.name}: lake at ${l.s} bends ${spread(c, l.s, l.r + 10.0)}", spread(c, l.s, l.r + 10.0) < 1.0)
+                val i = at(c, l.s); assertTrue("${c.name}: lake too near the rest", farClearance(c, c.xs[i], c.zs[i], l.s, 160.0) > l.r + 30.0)
             }
             for (p in spec.reliefs) {
                 assertTrue("${c.name}: relief at ${p.s} bends ${spread(c, p.s, p.half)}", spread(c, p.s, p.half) < 1.0)
@@ -119,7 +119,7 @@ class CoursesTest {
             }
             for (p in spec.pads) assertTrue("${c.name}: pad at $p bends ${spread(c, p, 8.0)}", spread(c, p, 8.0) < 3.0)
             // no two elements of one kind on top of each other
-            val spans = spec.ridges.map { it.s to 70.0 } + spec.lakes.map { it.s to (2 * it.r + 12) * TUBE_LONG / 2 } + spec.reliefs.map { it.s to it.half }
+            val spans = spec.ridges.map { it.s to 70.0 } + spec.lakes.map { it.s to it.r + 6.0 } + spec.reliefs.map { it.s to it.half }
             for (a in spans.indices) for (b in a + 1 until spans.size) {
                 var d = abs(spans[a].first - spans[b].first); d = minOf(d, c.length - d)
                 assertTrue("${c.name}: elements at ${spans[a].first} and ${spans[b].first} overlap", d >= (spans[a].second + spans[b].second) * 0.8)

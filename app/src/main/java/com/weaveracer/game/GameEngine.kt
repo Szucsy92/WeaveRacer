@@ -1081,7 +1081,7 @@ class GameEngine(
      */
     private fun tubeCamera(c: CameraPose, s: Simulation, r: RaceState, k: Lake, u: Double, raw: Double, hum: Double, lean: Double) {
         val dir = r.tubeDir
-        tubeCamTh += Tube.wrap(r.tubeTh - tubeCamTh) * min(1.0, raw * 9.0)
+        tubeCamTh += Tube.wrap(r.tubeTh - tubeCamTh) * min(1.0, raw * 14.0)
         val th = tubeCamTh
         val back = TUBE_CAM_BACK; val inward = TUBE_CAM_IN
         // inward (towards the axis) at this angle: to the right of the way by -sin th (as the pilot's right is (-dz, dx) * dir), up by cos th

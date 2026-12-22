@@ -2041,7 +2041,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         }
         GL.glEnable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA); GL.glDepthMask(false)
         GL.glDisable(GL.GL_CULL_FACE)   // (2.2.0: the glass is seen from inside too)
-        material(litProg, Palette.glass, alpha = .24f, rough = .05f)
+        material(litProg, Palette.glass, alpha = .34f, rough = .05f)
         for (k in lakes) if (k.tube) worldMeshes[k]?.let { uploadOne(it, identity) } ?: uploadOne(Mesh(WorldGeo.tube(k), 1).also { worldMeshes[k] = it }, identity)
         material(litProg, Palette.water, alpha = .82f, rough = .08f)
         GL.glUniform1f(loc(litProg, "uPipeCut"), 1f)   // (the water is not drawn inside a tube)

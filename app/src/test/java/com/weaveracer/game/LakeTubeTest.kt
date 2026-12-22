@@ -7,7 +7,6 @@ import com.weaveracer.game.sim.PodBody
 import com.weaveracer.game.sim.RaceState
 import com.weaveracer.game.sim.RaceTrack
 import com.weaveracer.game.sim.TUBE_AXIS
-import com.weaveracer.game.sim.TUBE_LONG
 import com.weaveracer.game.sim.TUBE_R
 import com.weaveracer.game.sim.TUBE_RIDE
 import com.weaveracer.game.sim.TUBE_ROOM
@@ -37,7 +36,7 @@ class LakeTubeTest {
         }
     }
 
-    /** 2.2.0: the tube is twice as wide (14.4 m radius) and, on the course, three times as long; the lake three times as deep (33 m). */
+    /** The tube is twice as wide (14.4 m radius), the lake three times as deep (33 m), and on the course three times as wide, so the three times longer tube lies in it. */
     @Test fun theTubeIsWideAndLongAndTheLakeDeep() {
         assertEquals(14.4, TUBE_R, 1e-9)
         assertEquals(33.0, LAKE_DEPTH, 1e-9)
@@ -45,12 +44,12 @@ class LakeTubeTest {
         var seen = 0
         for (n in 0 until Courses.count) {
             RaceTrack.select(n)
-            for (k in RaceTrack.course.lakes) { assertEquals((2 * k.r + 12) * TUBE_LONG, k.tubeLen, 1e-9); seen++ }
+            for (k in RaceTrack.course.lakes) { assertEquals(2 * k.r + 12, k.tubeLen, 1e-9); assertTrue("the lake is 3x the old 36 m: ${k.r}", k.r >= 108.0); seen++ }
         }
         assertTrue("no lake seen", seen > 0)
     }
 
-    private fun lake() = Lake(0.0, 0.0, 36.0, 100.0, true, 0.0, -1.0, TUBE_LONG)
+    private fun lake() = Lake(0.0, 0.0, 108.0, 100.0, true, 0.0, -1.0)
     private fun podAt(k: Lake, u: Double, v: Double): P {
         val p = P()
         p.x = k.ax + k.dx * u; p.z = k.az + k.dz * u

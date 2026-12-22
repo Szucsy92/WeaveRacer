@@ -52,9 +52,7 @@ const val TUBE_R = 14.4
 const val TUBE_ROOM = 6.4
 const val TUBE_END = 14.0   // how far past its mouths the pad holds the pod to the pipe's line
 const val TUBE_AXIS = 15.0
-const val TUBE_RIDE = 13.1
-/** The tube of a course's lake is this many times as long as the free ride's (2.2.0). */
-const val TUBE_LONG = 3.0
+const val TUBE_RIDE = 12.2
 /** A ridge's hill (1.5.0): the length of its tunnel, the half width of its foot, its height, the cutting leading to each portal; the tunnel's half width and height (m). */
 const val RIDGE_LEN = 64.0
 const val RIDGE_HALF = 40.0
