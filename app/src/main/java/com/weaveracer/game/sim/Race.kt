@@ -276,7 +276,7 @@ class RaceState {
     var landAt = -99.0; var landV = 0.0
     var inTube = false
     /** (2.2.0) Rolling in a lake's glass tube (see [Tube]): whether it is, the angle round the pipe (0 floor, pi roof, + to the right), the nose's angle off the way, the speed, the way (+1 with the course). */
-    var tubeU = 0.0; var tubeOn = false; var tubeTh = 0.0; var tubeAl = 0.0; var tubeV = 0.0; var tubeDir = 1.0
+    var tubeU = 0.0; var tubeLake: Lake? = null; var tubeOn = false; var tubeTh = 0.0; var tubeAl = 0.0; var tubeV = 0.0; var tubeDir = 1.0
     /** (s) left of the splash of a waterfall it went through (the screen blurs with it). */
     var splash = 0.0
 
@@ -593,7 +593,8 @@ fun podPhysics(b: PodBody, steer: Double, sub: Double, top: Double, drive: Doubl
     val turbo = if (r.turbo > 0) RACE_TURBO else 1.0
     val grounded = r.air <= 0.0
     // in the air it still turns (1.9.6: as on the ground) and the engines push a little less (there is nothing to push against)
-    val pipe = if (r.inTube) World.pipeAt(b.x, b.z) else null   // (2.2.0: in a lake's glass tube the pod rolls round it, see Tube)
+    val held = r.tubeLake
+    val pipe = if (r.tubeOn && held != null) held to r.tubeU else if (r.inTube) World.pipeAt(b.x, b.z) else null   // (2.2.0: in a lake's glass tube the pod rolls round it, see Tube)
     if (pipe != null) { if (!r.tubeOn) Tube.begin(b, pipe.first); Tube.turn(r, steer, sub) }
     else { r.tubeOn = false; b.heading -= steer * RACE_TURN * sub * (if (grounded) 1.0 else RACE_AIR_TURN) }
     val fx = -sin(b.heading); val fz = -cos(b.heading)     // where the pod points
@@ -693,7 +694,7 @@ fun podWorld(b: PodBody, sub: Double, now: Double): Double {
     val r = b.race
     var hit = 0.0
     if (r.tubeOn) {   // (2.2.0) rolling in the glass: the glass is its floor, its walls and its roof; only whether it is still in is asked
-        r.inTube = World.tubeState(b.x, b.z, r.y, true)
+        r.inTube = r.tubeU > 0.0 && r.tubeU < (r.tubeLake?.tubeLen ?: 0.0)
         if (!r.inTube) r.tubeOn = false
         return 0.0
     }

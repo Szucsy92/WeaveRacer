@@ -312,11 +312,21 @@ object World {
         return arrayOf(doubleArrayOf(k.ax + k.dx * u + k.dz * b, tubeAxisY(k, u), k.az + k.dz * u - k.dx * b),
             doubleArrayOf(ax / n, gh / n, az / n), doubleArrayOf(-az, 0.0, ax), doubleArrayOf(-ax * gh / n, 1 / n, -az * gh / n))
     }
+    fun axisDistance(k: Lake, x: Double, y: Double, z: Double, start: Double): Double {
+        var u = start; var d = 0.0
+        repeat(5) {
+            val (p, way) = tubeFrame(k, u)
+            val qx = x - p[0]; val qy = y - p[1]; val qz = z - p[2]
+            d = kotlin.math.sqrt(qx * qx + qy * qy + qz * qz)
+            u += 0.8 * (qx * way[0] + qy * way[1] + qz * way[2])
+        }
+        return d
+    }
     /** No snow or spores here: inside the glass. */
     fun sheltered(x: Double, y: Double, z: Double): Boolean = cellAt(x, z).lakes.any { k ->
         if (!k.tube) false else {
             val (u, l) = tubeLocal(k, x, z)
-            u > 0.0 && u < k.tubeLen && kotlin.math.hypot(l, (y - tubeAxisY(k, u)) / kotlin.math.hypot(1.0, tubeGrade(k, u))) < TUBE_R
+            u > 0.0 && u < k.tubeLen && axisDistance(k, x, y, z, u) < TUBE_R
         }
     }
 

@@ -269,16 +269,26 @@ bool inPipe(vec3 p, vec4 w, vec4 d, float pad) {
   if (w.z <= 0.0 || d.z < 0.5) return false;
   vec2 q = p.xz - w.xy;
   float tu = q.x * d.x + q.y * d.y;
-  float tl = q.x * d.y - q.y * d.x - uLakeShape.y * (abs(tu) < 0.75 * w.z ? sin(3.14159265 * tu / (0.75 * w.z)) * (1.0 + cos(3.14159265 * tu / (0.75 * w.z))) / 1.3 : 0.0);
-  if (abs(tu) > d.w || abs(tl) >= ${TUBE_R} + pad) return false;
-  float v = abs(tu) / w.z;
-  float bed = w.w;
-  if (v < 1.0) { float t = clamp((1.0 - v) / ${LAKE_BANK}, 0.0, 1.0); bed = w.w - uLakeShape.x * t * t * (3.0 - 2.0 * t); }
-  float tt = v < 1.0 ? clamp((1.0 - v) / ${LAKE_BANK}, 0.0, 1.0) : 0.0;
-  float gr = uLakeShape.x * 6.0 * tt * (1.0 - tt) / (${LAKE_BANK} * w.z);
-  float h = (p.y - (bed + ${TUBE_AXIS})) / sqrt(1.0 + gr * gr);
+  float tl = q.x * d.y - q.y * d.x;
   float rr = ${TUBE_R} + pad;
-  return h * h + tl * tl < rr * rr;
+  if (abs(tu) > d.w + rr || abs(tl) > rr + uLakeShape.y) return false;
+  float s = tu;
+  float dist = 1e6;
+  for (int i = 0; i < 5; i++) {
+    float v = abs(s) / w.z;
+    float t = clamp((1.0 - v) / ${LAKE_BANK}, 0.0, 1.0);
+    float ay = w.w - uLakeShape.x * t * t * (3.0 - 2.0 * t) + ${TUBE_AXIS};
+    float g = uLakeShape.x * 6.0 * t * (1.0 - t) / (${LAKE_BANK} * w.z) * sign(s);
+    float h = 0.75 * w.z;
+    float a = 3.14159265 * s / h;
+    bool bent = abs(s) < h;
+    float b = bent ? uLakeShape.y * sin(a) * (1.0 + cos(a)) / 1.3 : 0.0;
+    float sl = bent ? uLakeShape.y * 3.14159265 / h * (cos(a) + cos(2.0 * a)) / 1.3 : 0.0;
+    vec3 e = vec3(tu - s, p.y - ay, tl - b);
+    dist = length(e);
+    s += dot(e, vec3(1.0, g, sl)) / (1.0 + g * g + sl * sl);
+  }
+  return abs(s) <= d.w && dist < rr;
 }
 // x: how far under the rock (0..1), y: the share of the sun that gets in
 vec2 caveSun(vec3 p, vec3 L) {
@@ -440,7 +450,7 @@ void main() {
     float cover = 1.0 - smoothstep(uTreeFade.x, uTreeFade.y, dist);
     if (cover < 1.0 && cover <= fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;
   }
-  if (uPipeCut > 0.5) { for (int i = 0; i < 4; i++) if (inPipe(vW, uWater[i], uWaterDir[i], 0.0)) discard; }   // (2.2.0) no water inside a tube
+  if (uPipeCut > 0.5 || uMode == 3) { for (int i = 0; i < 4; i++) if (inPipe(vW, uWater[i], uWaterDir[i], 0.0)) discard; }   // (2.2.0) no water inside a tube
   if (uMode == 1) { o = vec4(finish(uColor, depth), texture(uTex, vUv).a * uAlpha); return; }
   if (uClip.x > 0.0 && vW.y < uClip.y) discard;
   if (uMode == 2) { o = vec4(finish(uColor, depth), uAlpha); return; }

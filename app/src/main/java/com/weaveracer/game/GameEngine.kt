@@ -1010,7 +1010,8 @@ class GameEngine(
         // coming down is at once, going up eases), and never below the ground.
         val view = settings.cameraView
         c.upX = 0.0; c.upY = 1.0; c.upZ = 0.0
-        val pipe = if (r.tubeOn) World.pipeAt(s.x, s.z) else null
+        val held = r.tubeLake
+        val pipe = if (r.tubeOn && held != null) held to r.tubeU else null
         if (pipe != null) { tubeCamera(c, s, r, pipe.first, r.tubeU, raw, hum, lean); return }
         val up = if (r.inTube) min(view.up, CHASE_UP_TUBE) else view.up
         val arm = chaseReach(s, vh, up)

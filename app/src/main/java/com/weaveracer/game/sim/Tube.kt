@@ -45,7 +45,7 @@ object Tube {
     fun begin(b: PodBody, k: Lake) {
         val r = b.race
         val (u0, l) = World.tubeLocal(k, b.x, b.z)
-        r.tubeU = u0
+        r.tubeU = u0; r.tubeLake = k
         val v = hypot(r.vx, r.vz)
         r.tubeDir = if (r.vx * k.dx + r.vz * k.dz >= 0.0) 1.0 else -1.0
         r.tubeV = v
