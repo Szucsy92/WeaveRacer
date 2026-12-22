@@ -252,7 +252,8 @@ object WorldGeo {
         val n = 32; val m = 16
         val cy = World.tubeAxisY(k, mouth)
         fun ring(out: Double, rad: (Double) -> Double, up: Double) = IntArray(n + 1) { i ->
-            val t = -0.2 + (PI + 0.4) * i / n
+            // (from well below the axis: the rock's skirt runs into the ground on both sides instead of ending in the air above it)
+            val t = -0.75 + (PI + 1.5) * i / n
             val rr = rad(t)
             at(mouth - dir * out, rr * cos(t), cy + rr * sin(t), up * sin(t))
         }
