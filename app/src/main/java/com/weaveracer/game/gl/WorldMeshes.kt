@@ -101,7 +101,9 @@ object WorldGeo {
         val b = B()
         val n = (br.len / (if (far) 6 else 2)).toInt()
         fun section(u: Double): List<Pair<Double, Double>> {
-            val h = br.rise(u); val lo = br.under(u); val rim = h + 0.7 * minOf(1.0, h / 2.0); val w = br.half(u)
+            val h = br.rise(u); val uu = br.under(u); val tt = minOf(1.0, uu)
+            val lo = uu - 6.0 * (1.0 - tt * tt * (3 - 2 * tt));   // the feet are buried 6 m, the open arch above keeps its underside
+             val rim = h + 0.7 * minOf(1.0, h / 2.0); val w = br.half(u)
             val rough = 0.45 * kotlin.math.sin(u * 0.9) * kotlin.math.sin(u * 0.37 + 1.0)
             return listOf(-w - 0.4 - rough to lo, -w to rim, -w + 0.5 to rim, -w + 0.5 to h, w - 0.5 to h, w - 0.5 to rim, w to rim, w + 0.4 + rough to lo).map { it.first to it.second + br.lean(u, it.first) }
         }
@@ -167,7 +169,7 @@ object WorldGeo {
             fun wall(sa: Double, la: Double, sb: Double, lb: Double, hi: (Double, Double) -> Double, ws: Double = 0.0, wl: Double = 0.0) {
                     val bands = if (far) 1 else 3
                     fun p(sp: Double, lp: Double, k: Int): Int {
-                        val y = hi(sp, lp) * k / bands
+                        val y = -6.0 + (hi(sp, lp) + 6.0) * k / bands   // the wall starts 6 m under the ground: rock grows out of it, never hangs above it
                         val deep = if (k == 0 || k == bands) 0.0 else wl * (0.35 + 0.35 * kotlin.math.sin(sp * 1.3 + k * 2.1))
                         return at(sp, lp - deep, y, 0.0, ws, wl)
                     }

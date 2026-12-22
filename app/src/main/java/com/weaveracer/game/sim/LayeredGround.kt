@@ -59,7 +59,11 @@ class CaveHill(
     fun top(s: Double, l: Double): Double {
         if (s < s0 && s > s0 - apron) return mouth * (s - s0 + apron) / apron * ReliefPiece.smooth(9.0, 13.0, l) * (1 - ReliefPiece.smooth(23.0, 27.0, l))
         if (s < s0 || s > s1) return 0.0
-        return (mouth + (crest - mouth) * hall(s)) * (1 - ReliefPiece.smooth(18.0, 48.0, abs(l)))
+        val body = (mouth + (crest - mouth) * hall(s)) * (1 - ReliefPiece.smooth(18.0, 48.0, abs(l)))
+        // Both ends run out into the ground over 24 m, so the hill is no slab with cut-off sides: only the corridor itself keeps its
+        // face (the portal, where the cave opens); beside it the rock slopes down to the ground it grows from.
+        val ends = ReliefPiece.smooth(0.0, 24.0, s - s0) * ReliefPiece.smooth(0.0, 24.0, s1 - s)
+        return body * (1 + (ends - 1) * ReliefPiece.smooth(9.0, 20.0, abs(l - centre(s))))
     }
     /** Inside the cave's footprint (asymmetric, irregular walls, a wider hall in the middle). */
     fun inCave(s: Double, l: Double): Boolean {
