@@ -48,14 +48,14 @@ const val LAKE_BANK = 1.0
  * lane the course keeps in it. The pipe lies on the bed (its axis [TUBE_AXIS] over it: the radius and 0.6 m of play) on a flat pad at the
  * water's level, so on land it is a pipe on the ground, over the lake it follows the bowl down. The pod's centre rides [TUBE_RIDE] from the axis.
  */
-const val TUBE_R = 28.8
+const val TUBE_R = 14.4
 const val TUBE_ROOM = 6.4
 const val TUBE_END = 14.0   // how far past its mouths the pad holds the pod to the pipe's line
-const val TUBE_AXIS = 29.4
+const val TUBE_AXIS = 15.0
 const val FUNNEL_LEN = 100.0
-const val FUNNEL_HALF = 20.0
+const val FUNNEL_HALF = 10.0
 const val FUNNEL_FLARE = 0.35
-const val TUBE_RIDE = 25.8
+const val TUBE_RIDE = 12.2
 /** A ridge's hill (1.5.0): the length of its tunnel, the half width of its foot, its height, the cutting leading to each portal; the tunnel's half width and height (m). */
 const val RIDGE_LEN = 64.0
 const val RIDGE_HALF = 40.0

@@ -1233,7 +1233,7 @@ class GameEngine(
         // (1.9.2: the camera's distance and height are the setting's CameraView: Woodland 0 / 1.6, close 2.6 / 2.1, far 6.5 / 3.3)
         const val CHASE_UP_TUBE = 3.2      // (lower in a glass tube under a lake; 2.1.0: the tube is twice as wide)
         const val TUBE_CAM_BACK = 8.0      // (2.2.0) behind the pod in the rolling tube (m)
-        const val TUBE_CAM_IN = 6.0        // and this far in from its circle, towards the axis
+        const val TUBE_CAM_IN = 2.6        // and this far in from its circle, towards the axis
         const val CHASE_MIN_UP = 1.5       // never lower than this over the orb's ground, so the orb stays in view
         const val CHASE_GROUND = 1.0       // nor lower than this over the ground under the camera itself
         const val CHASE_MIN_BACK = 1.8     // the arm is never shorter than this (m): the orb stays in view, the eye never in it
