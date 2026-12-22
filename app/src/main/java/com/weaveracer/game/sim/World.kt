@@ -288,12 +288,30 @@ object World {
     }
 
     /** A lake's basin: [g] the ground without it; inside the lake it sinks to LAKE_DEPTH under the water (also in GLSL). */
+    /** Course lakes are 5x deeper and their tube makes an S under the water; free-ride lakes are unchanged. */
+    val lakeDepth get() = if (courseMode) LAKE_DEPTH * 5.0 else LAKE_DEPTH
+    val tubeBendAmp get() = if (courseMode) 16.0 else 0.0
+    /** The S: the pipe's sideways offset [up] m from the lake's middle. Zero, with zero slope, at both ends. Also in GLSL. */
+    fun tubeBend(k: Lake, up: Double): Double {
+        val t = up / (0.75 * k.r)
+        if (abs(t) >= 1.0) return 0.0
+        return tubeBendAmp * kotlin.math.sin(Math.PI * t) * (1 + kotlin.math.cos(Math.PI * t)) / 1.3
+    }
+    fun tubeSlope(k: Lake, u: Double) = tubeBend(k, u - k.tubeLen / 2 + 0.5) - tubeBend(k, u - k.tubeLen / 2 - 0.5)
+    /** No snow or spores here: inside the glass. */
+    fun sheltered(x: Double, y: Double, z: Double): Boolean = cellAt(x, z).lakes.any { k ->
+        if (!k.tube) false else {
+            val (u, l) = tubeLocal(k, x, z)
+            u > 0.0 && u < k.tubeLen && kotlin.math.hypot(l, y - tubeAxisY(k, u)) < TUBE_R
+        }
+    }
+
     fun lakeBasin(k: Lake, x: Double, z: Double, g: Double): Double {
         val u = hypot(x - k.x, z - k.z) / k.r
         if (u >= 1) return g
         val t = ((1 - u) / LAKE_BANK).coerceIn(0.0, 1.0)
         val bowl = t * t * (3 - 2 * t)
-        return g - (g - (k.level - LAKE_DEPTH)) * bowl
+        return g - (g - (k.level - lakeDepth)) * bowl
     }
 
     /** The ground's height at (x, z): the runner's bumps, the hills, and the ramps and lake of its cell. */
@@ -318,7 +336,8 @@ object World {
     fun flattenTube(k: Lake, x: Double, z: Double, g: Double): Double {
         if (!k.tube) return g
         val px = x - k.x; val pz = z - k.z
-        val u = abs(px * k.dx + pz * k.dz); val l = abs(px * k.dz - pz * k.dx)
+        val up = px * k.dx + pz * k.dz
+        val u = abs(up); val l = abs(px * k.dz - pz * k.dx - tubeBend(k, up))
         val w = (1 - smoothUnit((l - (TUBE_R + 4.0)) / 20.0)) * (1 - smoothUnit((u - (k.tubeLen / 2 + 4.0)) / 24.0))
         return g + (k.level - g) * w
     }
@@ -329,7 +348,7 @@ object World {
         val v = abs(up) / k.r
         if (v >= 1.0) return k.level
         val t = ((1 - v) / LAKE_BANK).coerceIn(0.0, 1.0)
-        return k.level - LAKE_DEPTH * t * t * (3 - 2 * t)
+        return k.level - lakeDepth * t * t * (3 - 2 * t)
     }
     /** The tube's axis height [u] m from its start. */
     fun tubeAxisY(k: Lake, u: Double) = tubeBed(k, u - k.tubeLen / 2) + TUBE_AXIS
@@ -357,7 +376,8 @@ object World {
     /** In the tube of [k]: (m along it from its start, m off its axis); its way is the lake's bottom. */
     fun tubeLocal(k: Lake, x: Double, z: Double): Pair<Double, Double> {
         val px = x - k.ax; val pz = z - k.az
-        return (px * k.dx + pz * k.dz) to (px * k.dz - pz * k.dx)
+        val u = px * k.dx + pz * k.dz
+        return u to (px * k.dz - pz * k.dx - tubeBend(k, u - k.tubeLen / 2))
     }
 
     /** Whether (x, z) is on the tube's way (within its glass, along its length). */

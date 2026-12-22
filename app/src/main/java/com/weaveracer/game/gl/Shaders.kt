@@ -26,7 +26,8 @@ object Shaders {
 uniform vec4 uRamp[16];   // foot x, z, rise direction x, z (0, 0: none)
 uniform vec4 uChA[3], uChB[3];   // the ravines under the side bridges: middle x, z, direction; length, bow, S wave, depth (0: none)
 uniform vec4 uLake[4];    // middle x, z, radius (0: none), water level
-uniform vec4 uTube[4];    // that lake's tube: direction x, z, 1 if it has one
+uniform vec4 uTube[4];
+uniform vec2 uLakeShape;    // depth, S amplitude    // that lake's tube: direction x, z, 1 if it has one
 uniform float uCourseOn;  // 1 in the course race: its own hills and gorges (sim/Courses.kt, ReliefPiece: keep them the same)
 uniform vec4 uRelA[${ReliefPiece.MAX}];   // a piece: middle x, z, direction dx, dz
 uniform vec4 uRelB[${ReliefPiece.MAX}];   // half length (0: none), height, 1 for a gorge, 0 for a hill
@@ -118,14 +119,15 @@ float gh(float x, float z) {
     if (d.z > 0.5) {
       vec2 q = vec2(x, z) - k.xy;
       float tu = abs(q.x * d.x + q.y * d.y);
-      float tl = abs(q.x * d.y - q.y * d.x);
+      float su = q.x * d.x + q.y * d.y;
+      float tl = abs(q.x * d.y - q.y * d.x - uLakeShape.y * (abs(su) < 0.75 * k.z ? sin(3.14159265 * su / (0.75 * k.z)) * (1.0 + cos(3.14159265 * su / (0.75 * k.z))) / 1.3 : 0.0));
       float fw = (1.0 - smoothstep(${TUBE_R} + 4.0, ${TUBE_R} + 24.0, tl)) * (1.0 - smoothstep(d.w + 4.0, d.w + 28.0, tu));
       g += (k.w - g) * fw;
     }
     float u = length(vec2(x, z) - k.xy) / k.z;
     if (u >= 1.0) continue;
     float t = clamp((1.0 - u) / ${LAKE_BANK}, 0.0, 1.0);
-    g -= (g - (k.w - ${LAKE_DEPTH})) * t * t * (3.0 - 2.0 * t);
+    g -= (g - (k.w - uLakeShape.x)) * t * t * (3.0 - 2.0 * t);
   }
   return g;
 }
@@ -259,6 +261,7 @@ uniform vec4 uCaveA[20], uCaveB[20], uHoleA[3], uHoleB[3];
 uniform vec4 uCaveC;     // middle x, z, radius, the highest ceiling
 uniform int uCaveN;      // segments in use
 uniform vec4 uWater[4];   // the lakes: middle x, z, radius (0: none), water level
+uniform vec2 uLakeShape;
 uniform vec4 uWaterDir[4];   // that lake's tube: direction x, z, 1 if it has one, half its length
 uniform float uPipeCut;      // 1 while the water's surface is drawn: it is not drawn inside a tube (2.2.0: the tube is dry)
 // Is the point p inside the glass of the tube of the lake w (d: its direction, ...), [pad] m past the glass? The same axis as World.tubeAxisY.
@@ -266,11 +269,11 @@ bool inPipe(vec3 p, vec4 w, vec4 d, float pad) {
   if (w.z <= 0.0 || d.z < 0.5) return false;
   vec2 q = p.xz - w.xy;
   float tu = q.x * d.x + q.y * d.y;
-  float tl = q.x * d.y - q.y * d.x;
+  float tl = q.x * d.y - q.y * d.x - uLakeShape.y * (abs(tu) < 0.75 * w.z ? sin(3.14159265 * tu / (0.75 * w.z)) * (1.0 + cos(3.14159265 * tu / (0.75 * w.z))) / 1.3 : 0.0);
   if (abs(tu) > d.w || abs(tl) >= ${TUBE_R} + pad) return false;
   float v = abs(tu) / w.z;
   float bed = w.w;
-  if (v < 1.0) { float t = clamp((1.0 - v) / ${LAKE_BANK}, 0.0, 1.0); bed = w.w - ${LAKE_DEPTH} * t * t * (3.0 - 2.0 * t); }
+  if (v < 1.0) { float t = clamp((1.0 - v) / ${LAKE_BANK}, 0.0, 1.0); bed = w.w - uLakeShape.x * t * t * (3.0 - 2.0 * t); }
   float h = p.y - (bed + ${TUBE_AXIS});
   float rr = ${TUBE_R} + pad;
   return h * h + tl * tl < rr * rr;

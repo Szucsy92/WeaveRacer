@@ -36,7 +36,7 @@ object Tube {
 
     /** The pod's centre (x, z, y) at [u] m along the pipe of [k], angle [th] round it, [dir] +1 along the course, -1 against it. */
     fun centre(k: Lake, u: Double, th: Double, dir: Double): DoubleArray {
-        val off = dir * TUBE_RIDE * sin(th)            // to the pipe's right (-dz, dx) by this much
+        val off = dir * TUBE_RIDE * sin(th) - World.tubeBend(k, u - k.tubeLen / 2)
         return doubleArrayOf(k.ax + k.dx * u - k.dz * off, k.az + k.dz * u + k.dx * off, k.let { World.tubeAxisY(it, u) } - TUBE_RIDE * cos(th))
     }
 
@@ -84,8 +84,10 @@ object Tube {
         val y = c[2] - LIFT
         r.vy = ((y - r.y) / sub).coerceIn(-60.0, 60.0)
         // the nose over the ground: along the pipe and round it (the round part's horizontal share is cos th)
-        val fx = k.dx * dir; val fz = k.dz * dir
-        val rx = -k.dz * dir; val rz = k.dx * dir
+        val sl = World.tubeSlope(k, u); val sn = hypot(1.0, sl)
+        val ax = (k.dx + k.dz * sl) / sn; val az = (k.dz - k.dx * sl) / sn   // the bent pipe's way here
+        val fx = ax * dir; val fz = az * dir
+        val rx = -az * dir; val rz = ax * dir
         val nx = fx * cos(r.tubeAl) + rx * cos(th) * sin(r.tubeAl)
         val nz = fz * cos(r.tubeAl) + rz * cos(th) * sin(r.tubeAl)
         val nl = hypot(nx, nz).coerceAtLeast(1e-9)

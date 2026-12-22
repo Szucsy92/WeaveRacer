@@ -814,6 +814,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             GL.glUniform1i(loc(p, "uCaveN"), CaveLight.count)
             GL.glUniform4fv(loc(p, "uWater[0]"), 4, lakeU, 0)
             GL.glUniform4fv(loc(p, "uWaterDir[0]"), 4, tubeU, 0)
+            GL.glUniform2f(loc(p, "uLakeShape"), World.lakeDepth.toFloat(), World.tubeBendAmp.toFloat())
             GL.glUniform1f(loc(p, "uPipeCut"), 0f)
             GL.glUniform4fv(loc(p, "uCaveA[0]"), CaveLight.SEGS, CaveLight.a, 0)
             GL.glUniform4fv(loc(p, "uCaveB[0]"), CaveLight.SEGS, CaveLight.b, 0)
@@ -853,6 +854,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             GL.glUniform4fv(loc(groundProg, "uRamp[0]"), 16, rampU, 0)
             GL.glUniform4fv(loc(groundProg, "uLake[0]"), 4, lakeU, 0)
             GL.glUniform4fv(loc(groundProg, "uTube[0]"), 4, tubeU, 0)
+            GL.glUniform2f(loc(groundProg, "uLakeShape"), World.lakeDepth.toFloat(), World.tubeBendAmp.toFloat())
             chA.fill(0f); chB.fill(0f)
             var ch = 0
             for (br in Bridges.all) if (!br.cross && ch < 3) {
@@ -1991,13 +1993,15 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         }
     }
 
+    private data class TubeMouth(val k: com.weaveracer.game.sim.Lake, val end: Int)
+
     /** The ground-textured hills (the ridges', the lake tubes' ends) and canyon walls near the player (their meshes made the first time; those left far behind freed). */
     private fun drawWorldRock(s: Simulation) {
         if (!s.mode.pod || Gallery.active) return
         val near = ArrayList<Any>()
         for (rg in World.ridgesNear(s.x, s.z, 170.0)) near.add(rg.hill)
         near.addAll(World.canyonsNear(s.x, s.z, 170.0))
-        for (k in World.lakesNear(s.x, s.z, 170.0, 4)) if (k.tube) { near.add(k); near.addAll(k.hills) }   // (the lake itself keeps its tube's glass mesh)
+        for (k in World.lakesNear(s.x, s.z, 170.0, 4)) if (k.tube) { near.add(k); near.addAll(k.hills); near.add(TubeMouth(k, 0)); near.add(TubeMouth(k, 1)) }   // (the lake itself keeps its tube's glass mesh)
         for (a in com.weaveracer.game.sim.Arches.current) {
             val i = RaceTrack.indexAt(a.s)
             val d = kotlin.math.hypot(s.x - RaceTrack.xs[i], s.z - RaceTrack.zs[i])
@@ -2020,7 +2024,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         bindMaps(floorTex, floorN, floorR)
         for (f in near) {
             if (f is Lake) continue
-            val m = worldMeshes.getOrPut(f) { Mesh(if (f is com.weaveracer.game.sim.Arch) WorldGeo.arch(f, false) else if (f is Pair<*, *> && f.second is com.weaveracer.game.sim.Arch) WorldGeo.arch(f.second as com.weaveracer.game.sim.Arch, true) else if (f is com.weaveracer.game.sim.CaveHill) WorldGeo.cave() else if (f is Pair<*, *>) WorldGeo.cave(true) else if (f is Bridge) WorldGeo.bridge(f) else if (f is FarBridge) WorldGeo.bridge(f.bridge, true) else if (f is Hill) WorldGeo.hill(f) else WorldGeo.canyon(f as Canyon), 1) }
+            val m = worldMeshes.getOrPut(f) { Mesh(if (f is TubeMouth) WorldGeo.tubeMouth(f.k, f.end) else if (f is com.weaveracer.game.sim.Arch) WorldGeo.arch(f, false) else if (f is Pair<*, *> && f.second is com.weaveracer.game.sim.Arch) WorldGeo.arch(f.second as com.weaveracer.game.sim.Arch, true) else if (f is com.weaveracer.game.sim.CaveHill) WorldGeo.cave() else if (f is Pair<*, *>) WorldGeo.cave(true) else if (f is Bridge) WorldGeo.bridge(f) else if (f is FarBridge) WorldGeo.bridge(f.bridge, true) else if (f is Hill) WorldGeo.hill(f) else WorldGeo.canyon(f as Canyon), 1) }
             uploadOne(m, identity)
         }
     }
@@ -2545,7 +2549,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val d2 = dx * dx + dz * dz
             val a = min(1.0, d2 / 4.0) * (1.0 - d2 / (range * range)).coerceIn(0.0, 1.0)
             val size = .09 + hs * .09
-            bPollenCore.add(x, y, z, size, size, Palette.snow, .9 * a, y - gy)
+            if (!World.sheltered(x, y, z)) bPollenCore.add(x, y, z, size, size, Palette.snow, .9 * a, y - gy)
         }
     }
 
@@ -2666,12 +2670,12 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             // Night: a clearly glowing mote. The additive halo is large and bright, and it
             // only dims slightly by day because additive light washes out on a bright sky.
             val size = v.GLOW_SIZE_BASE + sp.strength * v.GLOW_SIZE_GAIN
-            bPollenGlow.add(sp.x, py, sp.z, size, size, color, v.GLOW_ALPHA * fade * (1.0 - dayLevel * v.GLOW_DAY_DIM), sp.h + bob)
+            if (!World.sheltered(sp.x, py, sp.z)) bPollenGlow.add(sp.x, py, sp.z, size, size, color, v.GLOW_ALPHA * fade * (1.0 - dayLevel * v.GLOW_DAY_DIM), sp.h + bob)
             // Day: additive light barely shows on a bright background, so each mote also gets a
             // small alpha-blended amber core that is strongest by day and stays faintly lit at night.
             val coreSize = v.CORE_SIZE_BASE + sp.strength * v.CORE_SIZE_GAIN
             val coreColor = if (ember) Palette.pursuerMotes else Palette.pollenDay
-            bPollenCore.add(sp.x, py, sp.z, coreSize, coreSize, coreColor, fade * (v.CORE_ALPHA_NIGHT + v.CORE_ALPHA_DAY * dayLevel), sp.h + bob)
+            if (!World.sheltered(sp.x, py, sp.z)) bPollenCore.add(sp.x, py, sp.z, coreSize, coreSize, coreColor, fade * (v.CORE_ALPHA_NIGHT + v.CORE_ALPHA_DAY * dayLevel), sp.h + bob)
         }
     }
 
@@ -2746,7 +2750,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val d = v.DISTANCE_FIRST + i * v.DISTANCE_STEP
             val a = s.heading + sin(t * .05 + i * 2.1) * .5 + (if (i % 2 == 1) .35 else -.35)
             val mx = s.x - sin(a) * d; val mz = s.z - cos(a) * d
-            bMist.add(mx, groundHeight(mx, mz) + v.LIFT + i * v.LIFT_STEP, mz, v.WIDTH_BASE + i * v.WIDTH_STEP, v.HEIGHT, Palette.moon, v.ALPHA)
+            if (!World.sheltered(mx, groundHeight(mx, mz) + v.LIFT + i * v.LIFT_STEP, mz)) bMist.add(mx, groundHeight(mx, mz) + v.LIFT + i * v.LIFT_STEP, mz, v.WIDTH_BASE + i * v.WIDTH_STEP, v.HEIGHT, Palette.moon, v.ALPHA)
         }
     }
 

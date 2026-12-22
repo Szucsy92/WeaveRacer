@@ -233,6 +233,30 @@ object WorldGeo {
         return b.build()
     }
 
+    /** A cave mouth of rock all round a tube's end, in the style of the course's arches. [end] 0 in, 1 out. */
+    fun tubeMouth(k: Lake, end: Int): MeshData {
+        val b = B()
+        val n = 48; val m = 16
+        val thick = 5.0; val depth = 9.0
+        val u = if (end == 0) depth else k.tubeLen - depth
+        val cx = k.ax + k.dx * u; val cz = k.az + k.dz * u; val cy = World.tubeAxisY(k, u)
+        val ids = Array(n) { i ->
+            val t = 2 * PI * i / n
+            IntArray(m) { j ->
+                val f = 2 * PI * j / m
+                val rough = 1.0 + 0.2 * sin(5 * t + end) * sin(3 * f) + 0.12 * sin(11 * t + 2 * f)
+                val out = thick * rough * cos(f)
+                val along = depth * sign(sin(f)) * abs(sin(f)).pow(0.4) * (1.0 + 0.08 * sin(7 * t))
+                val rad = TUBE_R + thick * 1.25 + out   // the inner rim stays just outside the glass
+                val l = rad * cos(t)
+                b.v(cx + k.dx * along + k.dz * l, cy + rad * sin(t), cz + k.dz * along - k.dx * l,
+                    k.dz * cos(t) * cos(f) + k.dx * sin(f), sin(t) * cos(f), -k.dx * cos(t) * cos(f) + k.dz * sin(f))
+            }
+        }
+        for (i in 0 until n) for (j in 0 until m) b.quad(ids[i][j], ids[(i + 1) % n][j], ids[(i + 1) % n][(j + 1) % m], ids[i][(j + 1) % m])
+        return b.build()
+    }
+
     fun hill(h: Hill): MeshData {
         val b = B()
         val rx = h.dz; val rz = -h.dx              // across: the way's right
@@ -359,12 +383,13 @@ object WorldGeo {
     /** A lake's glass tube: a cylinder of TUBE_R round its way, its axis TUBE_AXIS over the ground under it: half buried in the lake's bottom. */
     fun tube(k: Lake): MeshData {
         val b = B()
-        val n = (k.tubeLen / 2.0).toInt() + 1; val seg = 32
+        val n = (k.tubeLen / 1.0).toInt() + 1; val seg = 32
         val rx = k.dz; val rz = -k.dx
         val ring = Array(n) { IntArray(seg + 1) }
         for (i in 0 until n) {
             val u = k.tubeLen * i / (n - 1)
-            val ax = k.ax + k.dx * u; val az = k.az + k.dz * u
+            val bend = World.tubeBend(k, u - k.tubeLen / 2)
+            val ax = k.ax + k.dx * u + k.dz * bend; val az = k.az + k.dz * u - k.dx * bend
             val ay = World.tubeAxisY(k, u)   // (2.2.0: the pipe lies on its pad: the lake's bowl under a level strip)
             for (j in 0..seg) {
                 val a = 2 * PI * j / seg
@@ -392,7 +417,8 @@ object WorldGeo {
         val out = ArrayList<DoubleArray>()
         var u = 6.0
         while (u < k.tubeLen - 4) {
-            val ax = k.ax + k.dx * u; val az = k.az + k.dz * u
+            val bend = World.tubeBend(k, u - k.tubeLen / 2)
+            val ax = k.ax + k.dx * u + k.dz * bend; val az = k.az + k.dz * u - k.dx * bend
             out += doubleArrayOf(ax, World.tubeAxisY(k, u), az)
             u += 12.0   // (2.1.0: a tube twice as wide has a ring every 12 m, it was 6)
         }
