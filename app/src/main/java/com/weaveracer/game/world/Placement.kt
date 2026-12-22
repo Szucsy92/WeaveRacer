@@ -19,15 +19,13 @@ import kotlin.math.sin
 class Plant(val x: Double, val z: Double, val scale: Double, val y: Double)
 /** A light in the rock (a crystal), or over a mark. */
 class Glow(val x: Double, val y: Double, val z: Double, val reach: Double)
-/** A sheet of falling water across the way: its middle at the top, the way's direction, half its width, how far it falls. */
-class Fall(val x: Double, val y: Double, val z: Double, val dx: Double, val dz: Double, val half: Double, val drop: Double)
 
 /** What a mark on the way says. */
 enum class MarkKind { START, FINISH, PAD, LIP, HIGH, LOW, COVERED, CORNER_LEFT, CORNER_RIGHT }
 /** A boost pad where it lies: line, arc along it, metres right of it. */
 class Pad(val line: Int, val s: Double, val lane: Double, val main: Double)
 
-class Placement(val plants: List<Plant>, val solids: List<Solid>, val crystals: Solid?, val marks: Solid, val glows: List<Glow>, val falls: List<Fall>, val pads: List<Pad>)
+class Placement(val plants: List<Plant>, val solids: List<Solid>, val crystals: Solid?, val marks: Solid, val glows: List<Glow>, val falls: List<Fall>, val pads: List<Pad>, val posts: Solid? = null)
 
 const val PAD_LEN = 12.0
 const val PAD_HALF = 4.0
@@ -36,17 +34,17 @@ object Placer {
     private const val LATTICE = 6.0
 
     /** [touch] what is solid so far (the caves, the decks): nothing is put into it. */
-    fun place(spec: CourseSpec, route: Route, ground: Ground, touch: Collision): Placement {
+    fun place(spec: CourseSpec, route: Route, ground: Ground, touch: Collision, base: List<Solid>): Placement {
         val seed = spec.country.seed
         val t = ground.terrain; val look = spec.look
         val plants = ArrayList<Plant>(); val solids = ArrayList<Solid>(); val glows = ArrayList<Glow>()
         val n = V3(); val w = Collision.Work(); val hit = Touch()
         // ---- the trees: a jittered lattice, thinned to groves and glades; none on steep rock, in water, under rock, over the snow line or in the racing lane
         val nx = ((t.x1 - t.x0) / LATTICE).toInt(); val nz = ((t.z1 - t.z0) / LATTICE).toInt()
-        val near = Spot()
+        val edge = max(1.0, min(1.7, 0.36 / max(look.trees, 0.01)))
         for (j in 2 until nz - 2) for (i in 2 until nx - 2) {
             val d = Noise.dice(i, j, seed + 3)
-            if (d > max(look.trees, look.treesOn) * 1.35) continue
+            if (d > max(look.trees * edge, look.treesOn)) continue
             val x = t.x0 + (i + 0.15 + 0.7 * Noise.dice(i, j, seed + 5)) * LATTICE; val z = t.z0 + (j + 0.15 + 0.7 * Noise.dice(i, j, seed + 7)) * LATTICE
             val grove = 0.25 + 0.75 * ramp(-0.35, 0.35, Noise.fbm(x / 85, z / 85, seed + 11, 2))
             val h = t.height(x, z)
@@ -70,7 +68,7 @@ object Placer {
             }
             if (blocked) continue
             // on the way itself only towards its sides, sparse; just outside its edge a clear verge
-            val share = if (lat < 1.0) (if (lat > 0.50) look.treesOn else 0.0) else if (gap < 3.0) 0.0 else look.trees * grove
+            val share = if (lat < 1.0) (if (lat > 0.50) look.treesOn else 0.0) else if (gap < 3.0) 0.0 else look.trees * (if (gap < 18.0) edge * (0.45 + 0.55 * grove) else grove)   // (a denser edge: trunks that go by close are half of the speed)
             if (d > share) continue
             if (spec.lakes.any { hypot(x - it.x, z - it.z) < it.radius + 26 && h < it.level + 0.8 }) continue
             t.normal(x, z, n)
@@ -137,9 +135,10 @@ object Placer {
         }
         if (drips.size > 0) solids += drips.done(false)
         // ---- the falls
-        val falls = spec.falls.map { u -> val l = route.main; val i = l.atKnot(u); val high = if (l.roof[i] > 0) l.roof[i] else 15.0; Fall(l.x[i], l.y[i] + high + 1.0, l.z[i], l.tx[i], l.tz[i], l.half[i] + 3.0, high + 1.0) }
+        val whole = if (solids.isEmpty()) touch else Collision(t, base + solids)
+        val falls = spec.falls.mapNotNull { u -> val l = route.main; Falls.build(l, l.atKnot(u), whole) }
         val pads = spec.pads.map { (u, lane) -> val i = route.main.atKnot(u); Pad(0, route.main.s[i], lane, route.main.s[i]) }
-        return Placement(plants, solids, if (glass.size > 0) glass.done(false) else null, marks(spec, route, t, pads), glows, falls, pads)
+        return Placement(plants, solids, if (glass.size > 0) glass.done(false) else null, marks(spec, route, t, pads), glows, falls, pads, posts(route, t))
     }
 
     private fun close(l: Line, x: Double, z: Double, r: Double): Boolean { for (i in 0 until l.n step 2) if (abs(l.x[i] - x) < r && hypot(l.x[i] - x, l.z[i] - z) < r) return true; return false }
@@ -164,6 +163,25 @@ object Placer {
             else { m.tri(a + k, a + e, a + sides + k); m.tri(a + e, a + sides + e, a + sides + k); m.tri(a + sides + k, a + sides + e, tip) }
         }
     }
+
+    /** Small shards of violet light along both edges of the way: what flies past close by is what tells the eye how fast it goes. */
+    private fun posts(route: Route, t: Terrain): Solid? {
+        val m = MeshMaker(Stuff.ROCK); val p = V3()
+        for (l in route.lines) {
+            var s = POST_EVERY; var k = 0
+            while (s < l.length - 2) {
+                val i = l.at(s); k++
+                if (!l.ring[i] && (l.way[i] == Way.GROUND || l.way[i] == Way.CAVE)) for (side in -1..1 step 2) {
+                    l.point(i, side * (l.half[i] + 1.3), 0.0, p); val y = t.height(p.x, p.z)
+                    if (abs(y - p.y) > 2.5 || route.lines.any { o -> o !== l && close(o, p.x, p.z, 12.0) }) continue
+                    spike(m, p.x, y - .15, p.z, (Noise.dice(k, side, 5) - .5) * .25, (Noise.dice(k, side, 6) - .5) * .25, .13, .95 + .35 * Noise.dice(k, side, 7), 4, l.s[i])
+                }
+                s += POST_EVERY
+            }
+        }
+        return if (m.size > 0) m.done(false) else null
+    }
+    private const val POST_EVERY = 12.0
 
     // ---- the marks: laid on the surface, following it ----
 

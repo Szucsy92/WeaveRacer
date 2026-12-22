@@ -40,6 +40,6 @@ class CameraRigTest {
         val rig = CameraRig(); val w = RaceTrack.world
         rig.update(s, w, CameraView.CHASE, 1.0 / 60, 0.0, 0.0, raceTop(s.difficulty), 0.0, emptyList()); val near = rig.boom; val narrow = rig.fov
         repeat(60 * 9) { stepRace(s, lineSteer(s, 0.0, 16.0, 2.4), 1.0 / 60); s.elapsed += 1.0 / 60; rig.update(s, w, CameraView.CHASE, 1.0 / 60, 0.0, 0.0, raceTop(s.difficulty), s.elapsed, emptyList()) }
-        assertTrue("the arm: $near -> ${rig.boom}", rig.boom > near * 1.25); assertTrue("the view: $narrow -> ${rig.fov}", rig.fov > narrow + 8)
+        assertTrue("the arm: $near -> ${rig.boom}", rig.boom > near * 1.10); assertTrue("the view: $narrow -> ${rig.fov}", rig.fov > narrow + 12)
     }
 }

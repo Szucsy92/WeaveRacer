@@ -37,7 +37,7 @@ class CameraRig {
 
     companion object {
         const val REST_FOV = 68.0
-        const val FAST_FOV = 15.0
+        const val FAST_FOV = 21.0
         /** The eye keeps this far from everything (m): more than the near plane and its corners. */
         const val CLEAR = 0.45
     }
@@ -73,7 +73,7 @@ class CameraRig {
         // ---- the arm: longer with the speed, thrown back by a push on, thrown in by the brake
         val accel = if (dt > 1e-6) ((sp - lastSpeed) / dt).coerceIn(-40.0, 40.0) else 0.0; lastSpeed = sp
         push += (accel - push) * min(1.0, dt * 4.0)
-        val want = 0.50 * k * k + (push / 34.0).coerceIn(-0.24, 0.30) + (if (r.turbo > 0) 0.16 else 0.0)
+        val want = 0.24 * k * k + (push / 26.0).coerceIn(-0.24, 0.42) + (if (r.turbo > 0) 0.16 else 0.0)
         stretch += (want - stretch) * min(1.0, dt * 3.2)
         fov += (REST_FOV + FAST_FOV * min(k * k, 1.5) + (if (r.turbo > 0) 5.0 else 0.0) - fov) * (if (fresh) 1.0 else min(1.0, dt * 3.0))
         val back = view.back * (1 + stretch); val high = view.up * (1 + 0.10 * k)

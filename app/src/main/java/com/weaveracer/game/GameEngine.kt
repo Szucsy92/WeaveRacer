@@ -480,7 +480,7 @@ class GameEngine(
             for (p in RaceTrack.world.placed.plants) groveCells.getOrPut(groveKey(floor(p.x / 48).toInt(), floor(p.z / 48).toInt())) { ArrayList() }.add(Tree(p.x, p.z, p.scale, "c${RaceTrack.index}:${(p.x * 10).toInt()},${(p.z * 10).toInt()}"))
         }
         val out = ArrayList<Tree>(); val a = floor(x / 48).toInt(); val b = floor(z / 48).toInt()
-        for (i in -3..3) for (j in -3..3) for (t in groveCells[groveKey(a + i, b + j)] ?: continue) if (hypot(t.x - x, t.z - z) < 112 && (share >= 1.0 || hash(floor(t.x).toInt(), floor(t.z).toInt(), 77) < share)) out += t
+        for (i in -3..3) for (j in -3..3) for (t in groveCells[groveKey(a + i, b + j)] ?: continue) if (hypot(t.x - x, t.z - z) < 134 && (share >= 1.0 || hash(floor(t.x).toInt(), floor(t.z).toInt(), 77) < share)) out += t
         return out
     }
 

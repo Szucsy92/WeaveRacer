@@ -58,19 +58,27 @@ uniform vec3 uCam, uFog, uSky, uGroundC, uMoonDir, uMoon, uLampPos, uLampCol, uS
 uniform float uFogNear, uFogFar, uHemi, uLampI, uTime, uEncode, uLights;
 uniform vec4 uWater;      // a lake: middle x, z, radius, level (radius 0: none)
 vec3 linearToSrgb(vec3 c) { c = max(c, vec3(0.0)); return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)); }
+// How far (m) the look from the eye to w goes through the lake. (A pipe's inside is dry, but what is behind its glass is not.)
+float wetWay(vec3 w) {
+  if (uWater.z <= 0.0) return 0.0;
+  float a = uWater.w - uCam.y, b = uWater.w - w.y;               // over 0: under the surface
+  if (a <= 0.0 && b <= 0.0) return 0.0;
+  if (min(distance(w.xz, uWater.xy), distance(uCam.xz, uWater.xy)) > uWater.z) return 0.0;
+  float part = a > 0.0 && b > 0.0 ? 1.0 : max(a, b) / (abs(a) + abs(b));
+  return min(distance(w, uCam) * part, 240.0);
+}
+vec3 lakeCol() { return (vec3(0.006, 0.105, 0.135) + uSky * vec3(0.02, 0.10, 0.10)) * (0.16 + uHemi * 0.80); }
 // The air: clear near, then the horizon's colour, warmer towards the sun, thicker down in the valleys. Under a lake it is the water.
 vec3 air(vec3 col, vec3 w) {
   vec3 d = w - uCam; float r = length(d); d /= max(r, 1e-3);
   float f = smoothstep(uFogNear, uFogFar, r); f = f * (0.55 + 0.45 * f);
   float glow = pow(max(dot(d, normalize(uMoonDir)), 0.0), 7.0);
   col = mix(col, uFog + uSunGlow * glow, f);
-  float below = uWater.w - w.y;
-  if (uWater.z > 0.0 && below > 0.0 && distance(w.xz, uWater.xy) < uWater.z) {
-    float k = smoothstep(0.0, 1.5, below) * mix(0.25, 0.94, smoothstep(6.0, 75.0, r));
-    col = mix(col, vec3(0.004, 0.075, 0.13) + vec3(0.0, 0.05, 0.06) * smoothstep(40.0, 0.0, below), k);
-  }
+  float k = 1.0 - exp(-wetWay(w) * 0.024);
+  col = mix(col, lakeCol(), k);
   return col;
 }
+vec3 dry(vec3 col, vec3 w) { vec3 d = w - uCam; float r = length(d); float f = smoothstep(uFogNear, uFogFar, r); return mix(col, uFog, f * (0.55 + 0.45 * f)); }
 vec4 show(vec3 col, float a) { return vec4(uEncode > 0.5 ? linearToSrgb(clamp(col, 0.0, 1.0)) : clamp(col, vec3(0.0), vec3(200.0)), a); }
 """
 
@@ -140,7 +148,8 @@ void main() {
   // a deck's top is trodden too
   if (uKind.x > 0.5 && uKind.x < 1.5) albedo = mix(albedo, uCPath * (0.5 + 0.9 * sl), worn * step(0.6, g.y) * 0.75);
   // ---- snow
-  float cold = max(smoothstep(uKind.z - 26.0, uKind.z + 16.0, vW.y + (big.b - 0.5) * 60.0), uSnow) * smoothstep(0.52, 0.74, n.y + (sl - 0.5) * 0.35) * (1.0 - 0.55 * worn) * (1.0 - vLook.y);
+  float cold = max(smoothstep(uKind.z - 26.0, uKind.z + 16.0, vW.y + (big.b - 0.5) * 60.0), uSnow) * smoothstep(0.52, 0.74, n.y + (sl - 0.5) * 0.35) * (1.0 - 0.72 * worn) * (1.0 - vLook.y);
+  if (uWater.z > 0.0 && distance(vW.xz, uWater.xy) < uWater.z) cold *= smoothstep(-0.2, 0.8, vW.y - uWater.w);   // (none lies under water)
   albedo = mix(albedo, vec3(0.50, 0.56, 0.66), cold); gloss = mix(gloss, 0.12, cold);
   vec3 glowing = vec3(0.0);
   if (uKind.x > 1.5) {   // the ribbon: dark, smooth, with light running along it
@@ -174,6 +183,11 @@ void main() {
   // a sheen: wet rock in a cave, ice, the ribbon
   vec3 hv = normalize(v + L); float sp = pow(max(dot(n, hv), 0.0), mix(18.0, 90.0, gloss)) * gloss * sh; col += uMoon * sp * 0.30;
   float fr = pow(1.0 - max(dot(n, v), 0.0), 4.0); col += mix(uGroundC, uSky, 0.5 + 0.5 * reflect(-v, n).y) * uHemi * fr * gloss * mix(0.55, 0.12, dark);
+  if (uWater.z > 0.0 && vW.y < uWater.w && distance(vW.xz, uWater.xy) < uWater.z) {   // the light the waves throw on the bed
+    float c1 = texture(uRock, vW.xz * 0.050 + uTime * vec2(0.020, 0.013)).b, c2 = texture(uRock, vW.zx * 0.043 - uTime * vec2(0.012, 0.021)).b;
+    float net = 1.0 - smoothstep(0.0, 0.13, abs(c1 + c2 - 1.0)); float down = uWater.w - vW.y;
+    col *= 0.80 + (0.25 + 0.85 * net) * exp(-down * 0.055) * max(n.y, 0.0) * smoothstep(0.0, 1.5, down);
+  }
   col = mix(vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), col, 0.80);   // (the film curve deepens every hue: stone and soil stay stone and soil)
   // in the dark, veins in the rock glow with the crystals' light
   if (dark > 0.05 && r > 0.02) {
@@ -219,7 +233,7 @@ void main() {
   }
   vec3 s = floor(d * 190.0); float star = step(0.9972, fract(sin(dot(s, vec3(12.9898, 78.233, 37.719))) * 43758.5453));
   col += vec3(0.8, 0.85, 1.0) * star * uNight * smoothstep(0.05, 0.35, h);
-  if (uWater.z > 0.0 && uCam.y < uWater.w && distance(uCam.xz, uWater.xy) < uWater.z) col = vec3(0.004, 0.075, 0.13) + vec3(0.05, 0.16, 0.18) * smoothstep(0.1, 1.0, d.y);
+if (uWater.z > 0.0 && uCam.y < uWater.w && distance(uCam.xz, uWater.xy) < uWater.z) col = mix(col, lakeCol(), 1.0 - exp(-min((uWater.w - uCam.y) / max(d.y, 0.004), 240.0) * 0.024));
   o = show(col, 1.0);
 }
 """
@@ -237,24 +251,33 @@ void main() { vW = aPos; vN = aNor; vD = aData; vKind = int(aData.z + 0.5); gl_P
 precision highp float; precision highp sampler2D;
 in vec3 vW; in vec3 vD; in vec3 vN;
 $COMMON
-uniform sampler2D uSoil, uHeight; uniform vec4 uGrid; uniform vec2 uNodes; uniform vec3 uSunCol;
+uniform sampler2D uSoil, uHeight, uMask; uniform vec4 uGrid; uniform vec2 uNodes; uniform vec3 uSunCol, uMaskBox;
 out vec4 o;
 float bed(vec2 p) {
   vec2 q = clamp((p - uGrid.xy) / uGrid.z, vec2(0.0), uNodes - 1.001); ivec2 i = ivec2(q); vec2 f = q - vec2(i);
   return mix(mix(texelFetch(uHeight, i, 0).r, texelFetch(uHeight, i + ivec2(1, 0), 0).r, f.x), mix(texelFetch(uHeight, i + ivec2(0, 1), 0).r, texelFetch(uHeight, i + ivec2(1, 1), 0).r, f.x), f.y);
 }
 void main() {
+  float glass = (texture(uMask, (vW.xz - uMaskBox.xy) * uMaskBox.z).r * 255.0 - 128.0) / 16.0; if (glass < 0.0) discard;   // (no water in the pipe)
   float deep = uWater.w - bed(vW.xz); if (deep < 0.0) discard;
-  vec3 v = normalize(uCam - vW);
+  vec3 v = normalize(uCam - vW); float dist = distance(uCam, vW);
   vec2 a = texture(uSoil, vW.xz * 0.055 + uTime * vec2(0.012, 0.018)).rg - 0.5, b = texture(uSoil, vW.zx * 0.021 - uTime * vec2(0.009, 0.006)).rg - 0.5;
-  vec3 n = normalize(vec3(a.x + b.x, 2.6, a.y + b.y)); if (v.y < 0.0) n = -n;
-  float fr = 0.03 + 0.97 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
+  vec3 n = normalize(vec3(a.x + b.x, 2.6, a.y + b.y));
+  float round_ = (1.0 - smoothstep(0.0, 0.40, glass + (a.x - b.y) * 0.4)) * (1.0 - smoothstep(30.0, 90.0, dist)) * clamp(0.22 / max(fwidth(glass), 0.001), 0.0, 1.0);   // the water licks at the glass
+  if (v.y < 0.0) {   // from below: a bright window straight up, and towards the sides a mirror of the deep
+    float c = max(dot(-n, v), 0.0); float mirror = 1.0 - smoothstep(0.48, 0.80, c);
+    float net = 1.0 - smoothstep(0.0, 0.10, abs(a.x + b.y + a.y));
+    vec3 col = mix(uSky * (0.30 + 0.55 * uHemi) + uSunCol * 0.05 * net, lakeCol() * (1.25 + 0.7 * net), mirror) + round_ * 0.25 * uHemi;
+    o = show(air(col, vW), clamp(mix(0.16, 0.86, mirror) + round_ * 0.3, 0.0, 0.92) * smoothstep(0.0, 0.7, deep)); return;
+  }
+  float fr = 0.02 + 0.98 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
   vec3 r = reflect(-v, n); vec3 sky = mix(uFog, uSky, clamp(abs(r.y) * 1.6, 0.0, 1.0));
   float c = max(dot(r, normalize(uMoonDir)), 0.0);
-  vec3 body = mix(vec3(0.02, 0.17, 0.19), vec3(0.004, 0.05, 0.10), smoothstep(0.0, 16.0, deep)) * (0.35 + uHemi);
-  float foam = (1.0 - smoothstep(0.0, 1.1, deep + (a.x + b.y) * 1.6)) * 0.7;
-  vec3 col = mix(body, sky, fr) + uSunCol * (pow(c, 220.0) * 1.8 + pow(c, 30.0) * 0.10) + foam * (0.35 + uHemi * 0.6);
-  o = show(air(col, vW + vec3(0.0, 0.2, 0.0)), clamp(mix(0.30, 0.90, smoothstep(0.0, 6.0, deep)) + fr * 0.5 + foam, 0.0, 0.97));
+  float shore = (1.0 - smoothstep(0.0, 0.5, deep + (a.x + b.y) * 1.1)) * 0.42 * (1.0 - smoothstep(50.0, 130.0, dist)) + round_ * 0.5;
+  vec3 col = mix(lakeCol() * 1.15, sky, fr) + uSunCol * (pow(c, 220.0) * 1.8 + pow(c, 30.0) * 0.10) + shore * (0.35 + uHemi * 0.6);
+  // The depth itself is in what lies under it (wetWay): the surface is only its shine, clear when looked into, a mirror when looked along; its edge runs out thin
+  float thin = smoothstep(0.0, 0.9 + dist * 0.012, deep);
+  o = show(air(col, vW + vec3(0.0, 0.2, 0.0)), clamp((0.14 + fr * 0.88) * thin + shore, 0.0, 0.96));
 }
 """
     /** Falling water: vD = across (-1..1), metres fallen, 0. */
@@ -265,13 +288,15 @@ $COMMON
 uniform sampler2D uRock;
 out vec4 o;
 void main() {
-  float x = vD.x * 0.9, y = vD.y;
-  float a = texture(uRock, vec2(x * 0.55, y * 0.030 - uTime * 0.85)).b, b = texture(uRock, vec2(x * 1.3 + 0.4, y * 0.055 - uTime * 1.25)).b;
-  float s = a * 0.6 + b * 0.55;
-  float body = smoothstep(0.42, 0.80, s) * (1.0 - smoothstep(0.72, 1.0, abs(vD.x) + (a - 0.5) * 0.4));
+  float m = vD.x * vD.z, y = vD.y; float free = 1.0 - smoothstep(0.35, 0.75, abs(vN.y));   // metres across, metres along; 1 where it falls, 0 where it still runs on the land
+  float a = texture(uRock, vec2(m * 0.105, y * 0.0125 - uTime * 0.42)).b, b = texture(uRock, vec2(m * 0.27 + 0.4, y * 0.024 - uTime * 0.72)).b, c = texture(uRock, vec2(m * 0.62 + 0.2, y * 0.045 - uTime * 1.05)).b;
+  float s = a * 0.46 + b * 0.36 + c * 0.26;
+  float whole = mix(0.55, 1.0 - smoothstep(3.0, 20.0, y - 9.0), free);                      // a sheet at the lip, torn into strands further down
+  float body = max(smoothstep(0.44, 0.66, s), whole * (0.55 + 0.45 * smoothstep(0.35, 0.6, s)));
+  body *= 1.0 - smoothstep(0.66, 1.0, abs(vD.x) + (a - 0.5) * 0.55); body *= smoothstep(0.0, 5.0, y);
   float dist = distance(vW, uCam);
-  vec3 col = vec3(0.62, 0.80, 0.92) * (0.18 + uHemi * 0.45 + uLampI * 0.0016) * (0.7 + 0.8 * b);
-  o = show(air(col, vW), body * 0.62 * smoothstep(0.6, 5.0, dist));
+  vec3 col = mix(vec3(0.30, 0.52, 0.62), vec3(0.72, 0.86, 0.94), smoothstep(0.42, 0.70, s)) * (0.16 + uHemi * 0.42 + uLampI * 0.0016) * (0.75 + 0.6 * c) + uMoon * 0.05 * smoothstep(0.55, 0.75, s);
+  o = show(air(col, vW), body * 0.80 * smoothstep(0.6, 5.0, dist));
 }
 """
     /** The glass of a pipe: clear, its rim bright, a ring of light every twelve metres. */
@@ -279,7 +304,7 @@ void main() {
 precision highp float;
 in vec3 vW; in vec3 vD; in vec3 vN;
 $COMMON
-uniform vec3 uEdge;
+uniform vec3 uEdge; uniform float uInside;
 out vec4 o;
 void main() {
   vec3 v = normalize(uCam - vW); vec3 n = normalize(vN); float f = 1.0 - abs(dot(n, v));
@@ -288,7 +313,7 @@ void main() {
   float ring = 1.0 - smoothstep(0.14, 0.14 + fw * 1.5, 6.0 - s); float halo = exp(-(6.0 - s) * 2.2);
   float run = smoothstep(0.90, 1.0, sin(vD.y * 0.10 - uTime * 5.0));
   vec3 col = mix(vec3(0.10, 0.34, 0.42), vec3(0.55, 0.85, 0.95), fr) * (0.25 + uHemi * 0.7) + uEdge * (ring * (1.1 + 1.6 * run) + halo * 0.22);
-  o = show(air(col, vW), clamp(0.10 + 0.55 * fr + ring * 0.75 + halo * 0.12, 0.0, 0.95));
+  o = show(uInside > 0.5 ? dry(col, vW) : air(col, vW), clamp(0.10 + 0.55 * fr + ring * 0.75 + halo * 0.12, 0.0, 0.95));
 }
 """
     /** The marks on the way (MarkKind): u across (-1..1), v metres along, the kind. */
@@ -336,34 +361,105 @@ void main() {
 }
 """
 
-    /** The trees too far to be drawn whole: a trunk and a crown of a few faces, one instance each, growing in where the near ones thin out. */
+    /**
+     * The trees too far to be drawn whole: the same trees in the same pose with a crown of fewer faces (Geo.farTree), one instance each. A tree never grows, shrinks or
+     * sinks: where the whole one dissolves in a fine screen of dots, this one fills exactly the dots it leaves, and at the far end it dissolves into the air the same way.
+     */
     val FAR_TREE_VS = """#version 300 es
 layout(location=0) in vec4 aPos;     // the shape; w: 0 trunk, 1 crown
 layout(location=1) in vec3 aNor;
-layout(location=2) in vec4 iTree;    // where it stands (x, y, z), its scale
-layout(location=3) in vec2 iKind;    // how slender and high, its shade
-uniform mat4 uVP; uniform vec3 uCam; uniform vec2 uNearFar;
+layout(location=2) in vec4 iA;       // the crown's matrix, by rows of three: x axis + where x
+layout(location=3) in vec4 iB;
+layout(location=4) in vec4 iC;
+layout(location=5) in vec2 iT;       // the trunk's girth against the crown's, its shade
+uniform mat4 uVP; uniform vec3 uCam; uniform vec4 uRange;
 out vec3 vN; out vec3 vW; out vec2 vC;
 void main() {
-  float d = distance(uCam.xz, iTree.xz);
-  float k = smoothstep(uNearFar.x, uNearFar.x + 9.0, d) * (1.0 - smoothstep(uNearFar.y * 0.86, uNearFar.y, d));
-  vec3 p = aPos.xyz * vec3(iTree.w * mix(1.0, iKind.x, aPos.w), iTree.w * mix(1.0, 1.35 - 0.35 * iKind.x, aPos.w) , iTree.w * mix(1.0, iKind.x, aPos.w));
-  vW = iTree.xyz + p * k; vN = aNor; vC = vec2(aPos.w, iKind.y);
-  gl_Position = k <= 0.0 ? vec4(2.0, 2.0, 2.0, 1.0) : uVP * vec4(vW, 1.0);
+  vec3 p = aPos.xyz; if (aPos.w < 0.5) p.xz *= iT.x;
+  vW = vec3(dot(iA, vec4(p, 1.0)), dot(iB, vec4(p, 1.0)), dot(iC, vec4(p, 1.0)));
+  vec3 ax = vec3(iA.x, iB.x, iC.x), ay = vec3(iA.y, iB.y, iC.y), az = vec3(iA.z, iB.z, iC.z);
+  vN = ax * aNor.x / dot(ax, ax) + ay * aNor.y / dot(ay, ay) + az * aNor.z / dot(az, az);
+  vC = vec2(aPos.w, iT.y);
+  float d = distance(uCam, vec3(iA.w, iB.w, iC.w));
+  gl_Position = d < uRange.x - 24.0 || d > uRange.w + 24.0 ? vec4(2.0, 2.0, 2.0, 1.0) : uVP * vec4(vW, 1.0);
 }
 """
     val FAR_TREE_FS = """#version 300 es
 precision highp float;
 in vec3 vN; in vec3 vW; in vec2 vC;
 $COMMON
-uniform vec3 uCrown, uTrunk; uniform float uSnow; uniform float uSnowLine;
+uniform vec3 uCrown, uTrunk, uLeafCol; uniform float uSnow; uniform float uSnowLine; uniform vec4 uRange;   // it comes in from x to y, it goes out from z to w (m)
 out vec4 o;
 void main() {
-  vec3 n = normalize(vN); vec3 base = mix(uTrunk, uCrown * (0.70 + 0.6 * vC.y), vC.x);
-  float nl = clamp((dot(n, normalize(uMoonDir)) + 0.35) / 1.35, 0.0, 1.0);
-  base = mix(base, vec3(0.8, 0.86, 0.95), max(uSnow, smoothstep(uSnowLine - 60.0, uSnowLine, vW.y) * 0.75) * smoothstep(0.1, 0.6, n.y) * vC.x);
-  vec3 col = base * (mix(uGroundC, uSky, n.y * 0.5 + 0.5) * uHemi * 0.55 + uMoon * nl * 0.34);
+  // (the same dots, the same distance and the same curve as the whole trees': Shaders.LIT_FS)
+  float dist = distance(uCam, vW); float dots = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  if (1.0 - smoothstep(uRange.x, uRange.y, dist) > dots) discard;
+  if (1.0 - smoothstep(uRange.z, uRange.w, dist) <= dots) discard;
+  vec3 v = (uCam - vW) / max(dist, 1e-3); vec3 n = normalize(vN); vec3 L = normalize(uMoonDir); float knl = dot(n, L);
+  float up = max(uSnow, smoothstep(uSnowLine - 60.0, uSnowLine, vW.y) * 0.75) * smoothstep(0.12, 0.55, n.y);
+  vec3 col;
+  if (vC.x > 0.5) {
+    vec3 albedo = mix(uCrown, vec3(0.88, 0.93, 1.0), up * 0.92);
+    float wrapD = clamp((knl + 0.45) / 1.45, 0.0, 1.0), back = pow(clamp(dot(-v, L), 0.0, 1.0), 1.6) * clamp(0.65 - knl * 0.5, 0.0, 1.0);
+    float dap = mix(0.60, 1.30, smoothstep(-0.55, 0.65, sin(vW.x * 0.9 + sin(vW.z * 0.7) * 1.6) * sin(vW.z * 0.8 + sin(vW.x * 0.6) * 1.4))) * 0.7 + 0.3;
+    col = albedo / 3.14159 * mix(uGroundC, uSky, n.y * 0.5 + 0.5) * uHemi + (albedo + uLeafCol) / 3.14159 * uMoon * dap * (wrapD * 0.9 + back * 1.6);
+  } else col = uTrunk * (mix(uGroundC, uSky, n.y * 0.5 + 0.5) * uHemi * 0.45 + uMoon * clamp((knl + 0.2) / 1.2, 0.0, 1.0) * 0.32);
   o = show(air(col, vW), 1.0);
 }
+"""
+
+    /**
+     * An orb's glow in the air round it: a ball of light, not a card. For every look through it: how much of the ball is passed before the ground that carries the orb
+     * (whichever way that is up) is reached; so it runs out on the ground softly instead of being cut off by it. The card itself stands a ball's radius nearer, clear of the ground.
+     */
+    val GLOW_VS = """#version 300 es
+uniform mat4 uVP; uniform vec3 uCam, uRight, uUp, uAt; uniform float uSize;
+out vec2 vP; out vec3 vW;
+void main() {
+  vP = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2.0 - 1.0;
+  vec3 to = uCam - uAt; float d = length(to); float near = min(uSize, d * 0.7);
+  vW = uAt + to / max(d, 1e-3) * near + (uRight * vP.x + uUp * vP.y) * uSize * (d - near) / max(d, 1e-3);
+  gl_Position = uVP * vec4(vW, 1.0);
+}
+"""
+    val GLOW_FS = """#version 300 es
+precision highp float;
+in vec2 vP; in vec3 vW;
+uniform vec3 uCam, uAt, uGround, uCol; uniform float uSize, uHigh, uAlpha, uEncode;
+out vec4 o;
+void main() {
+  float r = length(vP); if (r >= 1.0) discard;
+  vec3 d = normalize(vW - uCam); float mid = dot(uAt - uCam, d); float b = length(uAt - uCam - d * mid); float h = sqrt(max(uSize * uSize - b * b, 1e-4));
+  float fall = dot(d, uGround); float seen = 1.0;
+  if (fall < -1e-4) { float g = dot(uAt - uGround * uHigh - uCam, uGround) / fall; seen = clamp((g - (mid - h)) / (2.0 * h), 0.0, 1.0); seen = seen * seen * (3.0 - 2.0 * seen); }
+  float s = r * r * (3.0 - 2.0 * r); float glow = 0.62 * pow(1.0 - s, 0.9) + 0.38 * exp(-(r / 0.12) * (r / 0.12));
+  float a = glow * seen * uAlpha * smoothstep(uSize * 0.10, uSize, distance(uCam, uAt));
+  vec3 c = uCol; if (uEncode > 0.5) c = mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+  o = vec4(c, a);
+}
+"""
+
+    /** The rush: motes that hang in the air of the world and are drawn as long as the eye takes to pass them. They stand still; only the speed makes streaks of them. */
+    val RUSH_VS = """#version 300 es
+uniform mat4 uVP; uniform vec3 uCam, uGo, uAhead; uniform float uLong, uK;
+out float vA; out float vX;
+float h1(float n) { return fract(sin(n * 91.3458) * 47453.5453); }
+void main() {
+  float i = float(gl_InstanceID); vec3 box = vec3(46.0, 20.0, 46.0); vec3 mid = uCam + uAhead * 13.0;
+  vec3 p = mod(vec3(h1(i), h1(i + 311.7), h1(i + 74.7)) * box - mid, box) - box * 0.5 + mid;
+  float end = float(gl_VertexID >> 1); vec3 q = p + uGo * uLong * (end - 0.5);
+  vec4 a = uVP * vec4(p - uGo * uLong * 0.5, 1.0), b = uVP * vec4(p + uGo * uLong * 0.5, 1.0); vec4 c = uVP * vec4(q, 1.0);
+  vec2 dir = b.xy / max(b.w, 0.1) - a.xy / max(a.w, 0.1); dir = length(dir) > 1e-5 ? normalize(dir) : vec2(0.0, 1.0);
+  vX = float(gl_VertexID & 1) * 2.0 - 1.0; float d = distance(p, uCam);
+  c.xy += vec2(-dir.y, dir.x) * vX * (0.013 + 0.010 * h1(i + 9.1)) * 1.6;
+  vec3 e = abs(p - mid) / (box * 0.5);
+  vA = uK * (1.0 - smoothstep(0.75, 1.0, max(e.x, max(e.y, e.z)))) * smoothstep(1.5, 5.0, d) * (0.35 + 0.65 * h1(i + 5.5));
+  gl_Position = a.w < 0.3 || b.w < 0.3 ? vec4(2.0, 2.0, 2.0, 1.0) : c;
+}
+"""
+    val RUSH_FS = """#version 300 es
+precision highp float;
+in float vA; in float vX; uniform vec3 uCol; uniform float uEncode; out vec4 o;
+void main() { float e = 1.0 - abs(vX); vec3 c = uCol; if (uEncode > 0.5) c = pow(max(c, vec3(0.0)), vec3(1.0 / 2.2)); o = vec4(c, vA * e); }
 """
 }

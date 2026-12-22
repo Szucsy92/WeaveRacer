@@ -156,9 +156,9 @@ object SolidBuilder {
             for (p in pts) { l.point(i, p[0], p[1] + (if (abs(p[0]) <= h) l.kick(s, p[0]) else 0.0) - sink, o); o.x += l.tx[i] * on; o.y += l.ty[i] * on; o.z += l.tz[i] * on; m.v(o, p[2], s, l.dark[i]) }
         }
         var rows = 0
-        if (first) { row(l.wrap(a), .5, -7.0); row(l.wrap(a), .07, -2.5); rows += 2 }
-        for (i in a..b) { row(l.wrap(i), .02, 0.0); rows++ }
-        if (last) { row(l.wrap(b), .07, 2.5); row(l.wrap(b), .5, 7.0); rows += 2 }
+        if (first) { row(l.wrap(a), .7, -7.0); row(l.wrap(a), -.05, -4.0); rows += 2 }
+        for (i in a..b) { row(l.wrap(i), if (first && i < a + 2 || last && i > b - 2) -.05 else .02, 0.0); rows++ }
+        if (last) { row(l.wrap(b), -.05, 4.0); row(l.wrap(b), .7, 7.0); rows += 2 }
         for (r in 0 until rows - 1) for (c in 0 until cols) { val d = (c + 1) % cols; val p = r * cols; m.tri(p + c, p + d, p + cols + c); m.tri(p + d, p + cols + d, p + cols + c) }
         return m.done()
     }
@@ -176,9 +176,9 @@ object SolidBuilder {
             for (p in pts) { l.point(i, p[0], p[1] - sink, o); o.x += l.tx[i] * on; o.y += l.ty[i] * on; o.z += l.tz[i] * on; m.v(o, p[2], l.s[i], 0.0) }
         }
         var rows = 0
-        if (first) { row(l.wrap(a), 2.2, -9.0); row(l.wrap(a), .06, -2.0); rows += 2 }
-        for (i in a..b) { row(l.wrap(i), .02, 0.0); rows++ }
-        if (last) { row(l.wrap(b), .06, 2.0); row(l.wrap(b), 2.2, 9.0); rows += 2 }
+        if (first) { row(l.wrap(a), 2.2, -9.0); row(l.wrap(a), -.05, -4.5); rows += 2 }   // (its end lies on the ground: the ground's own ragged edge is under it)
+        for (i in a..b) { row(l.wrap(i), if (first && i < a + 2 || last && i > b - 2) -.05 else .02, 0.0); rows++ }
+        if (last) { row(l.wrap(b), -.05, 4.5); row(l.wrap(b), 2.2, 9.0); rows += 2 }
         for (r in 0 until rows - 1) for (c in 0 until cols) { val d = (c + 1) % cols; val p = r * cols; m.tri(p + c, p + d, p + cols + c); m.tri(p + d, p + cols + d, p + cols + c) }
         return m.done()
     }

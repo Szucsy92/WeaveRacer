@@ -15,6 +15,8 @@ collision. There is no other wall, push-out or corridor anywhere.
 | Solids | `Solids.kt` | The meshes: cave vaults with halls, narrows and openings in the roof, the land over them, bridge decks, ribbons (loops, corkscrew), glass pipes, boulders. |
 | Terrain collision | `Collision.kt` | A ball against the triangles of the grid and the solids (a uniform grid of cells): `nearest` and `sweep`. |
 | Object placement | `Placement.kt` | Trees (rooted on the lowest ground under them, never on a wall, in a cave, on the racing lane or where a jump lands), boulders, crystals, waterfalls, boost pads and the marks on the way. |
+| Falling water | `Falls.kt` | A fall is asked for by a place under open sky; it finds the rock edge ahead and comes over it, or there is none. |
+| The lake's surface | `LakeMask.kt` | Where it is open: not inside a pipe. |
 | The whole | `CourseWorld.kt` | One built course; `CourseWorlds` keeps the last two. Building takes about a second, off the game's thread (the course cards do it). |
 
 What uses it, outside the package:

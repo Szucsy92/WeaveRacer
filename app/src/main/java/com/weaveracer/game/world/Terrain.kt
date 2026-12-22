@@ -218,6 +218,9 @@ object TerrainBuilder {
                 if (d < dist[k * slots + slot]) { dist[k * slots + slot] = d; who[k * slots + slot] = li * Route.STRIDE + i }
             }
         }
+        // how far (m) every place of a line is from where the ground carries it (0 on the ground): the violet edge runs out over the first metres of a pipe, a ribbon or a bridge
+        val off = route.lines.map { l -> val d = DoubleArray(l.n) { if (l.way[it] == Way.GROUND || l.way[it] == Way.CAVE) 0.0 else 1e9 }
+            for (turn in 0..1) { for (i in 0 until l.n) { val e = l.wrap(i - 1); d[i] = min(d[i], d[e] + LINE_STEP) }; for (i in l.n - 1 downTo 0) { val e = l.wrap(i + 1); d[i] = min(d[i], d[e] + LINE_STEP) } }; d }
         val f = DoubleArray(slots); val w = DoubleArray(slots); val q = DoubleArray(slots)
         for (k in 0 until size) {
             val x = t.x0 + (k % t.nx) * Terrain.STEP; val z = t.z0 + (k / t.nx) * Terrain.STEP
@@ -229,7 +232,8 @@ object TerrainBuilder {
                 val wy = l.way[i]
                 if (wy != Way.GROUND && wy != Way.CAVE && wy != Way.PIPE) {
                     // under a deck, a ribbon or a leap the ground keeps clear of it
-                    val d = dist[k * slots + s]; val clear = l.half[i] + 3.0
+                    val d = dist[k * slots + s]; val clear = l.half[i] + 3.0; val gone = off[p / Route.STRIDE][i]
+                    if (gone < 20 && wy != Way.AIR) lat = min(lat, d / l.half[i] + ramp(1.0, 9.0, gone) * 2)
                     if (d < clear + 14) under = min(under, l.y[i] - (if (wy == Way.AIR) 4.0 else 3.2) + 26 * ramp(clear, clear + 14, d.toDouble()))
                     continue
                 }
@@ -250,7 +254,11 @@ object TerrainBuilder {
                 // before a pipe's mouth the ground takes the pipe's own shape: a chute that leads into it
                 val bowl = l.mouth[i]
                 if (bowl > 0) { val e = min(a, PIPE_R * 0.88); y += bowl * (PIPE_R - sqrt(PIPE_R * PIPE_R - e * e)) }
-                if (pipe) y = l.y[i] - 1.2
+                if (pipe) {   // the ground lies under the glass; at its ends it cradles it, so the chute goes over into the pipe with no step
+                    val near = 1 - ramp(4.0, 26.0, off[p / Route.STRIDE][i]); val e = min(a, PIPE_R * 0.88)
+                    y = l.y[i] + slope * along.coerceIn(-2.0, 2.0) - 1.2 + near * (PIPE_R - sqrt(PIPE_R * PIPE_R - e * e))
+                    lat = min(lat, a / half + ramp(1.0, 9.0, off[p / Route.STRIDE][i]) * 2)
+                }
                 val rest = if (pipe) 11.0 else half + 1.0 + 2.5 * bowl
                 // the verge: a soft shoulder first, then the bank. A deep cutting gets a wider one, so it stays a hillside and no slab
                 val deep = abs(b - y); val sh = l.shoulder[i]

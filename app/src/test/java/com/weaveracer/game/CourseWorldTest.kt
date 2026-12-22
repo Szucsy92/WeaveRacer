@@ -98,6 +98,32 @@ class CourseWorldTest {
         assertTrue("$forks forks", forks >= 5)
     }
 
+    /** Water never comes from nowhere: every fall asked for has a lip on solid rock, stands over the way, and ends on the ground. */
+    @Test fun everyFallComesOverAnEdge() {
+        for (c in all) {
+            val w = CourseWorlds.get(c); assertEquals("${w.spec.id}: a fall found no edge", w.spec.falls.size, w.placed.falls.size)
+            for (f in w.placed.falls) {
+                assertTrue("${w.spec.id}: ${f.drop} m high", f.drop > 6.0)
+                assertTrue("${w.spec.id}: it ends ${f.y - w.terrain.height(f.x, f.z)} m over the ground", abs(f.y - w.terrain.height(f.x, f.z)) < 1.5)
+                // the first rows of its sheet run on the rock
+                val p = f.sheet.pos; for (k in 0 until 40) assertTrue("${w.spec.id}: the stream hangs in the air", p[k * 3 + 1] - w.collision.top(p[k * 3].toDouble(), p[k * 3 + 2].toDouble()) < 0.6)
+            }
+        }
+    }
+
+    @Test fun thereIsNoWaterInThePipe() {
+        for (c in all) {
+            val w = CourseWorlds.get(c); val lake = w.lake ?: continue; val k = w.lakeMask!!; val l = w.main; var crossed = 0; val p = V3()
+            for (i in 0 until l.n) {
+                if (l.way[i] != Way.PIPE) continue
+                l.point(i, 0.0, PIPE_R, p); val over = abs(p.y - lake.level)
+                if (over < PIPE_R - 1.5 && hypot(p.x - lake.x, p.z - lake.z) < lake.radius + 24) { crossed++; assertTrue("water at the pipe's middle, u ${l.u[i]}", k.at(p.x, p.z) < -0.5) }
+            }
+            assertTrue("the pipe never goes through the surface", crossed > 10)
+            assertEquals("open water far from it", 7.9, k.at(lake.x - lake.radius * 0.7, lake.z), 0.1)
+        }
+    }
+
     @Test fun theBoostPadsWorkButAreNotDrawn() {
         for (c in all) { val w = CourseWorlds.get(c); assertTrue(w.placed.pads.isNotEmpty()); val m = w.placed.marks; for (i in 0 until m.count) assertTrue(m.data[i * 4 + 2].toInt() != MarkKind.PAD.ordinal) }
     }

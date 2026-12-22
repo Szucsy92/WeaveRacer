@@ -15,7 +15,7 @@ class CourseWorld(val index: Int, val spec: CourseSpec) {
     val collision: Collision
     init {
         val built = SolidBuilder.build(spec, route, ground)
-        placed = Placer.place(spec, route, ground, Collision(ground.terrain, built))
+        placed = Placer.place(spec, route, ground, Collision(ground.terrain, built), built)
         solids = built + placed.solids
         collision = Collision(ground.terrain, solids)
     }
@@ -23,6 +23,8 @@ class CourseWorld(val index: Int, val spec: CourseSpec) {
     /** Where the race ends along the main line: the line itself for laps, the finish for a run. */
     val goal: Double get() = if (spec.closed) main.length else main.length - Placer.FINISH_RUN
     val lake: LakeSpec? get() = spec.lakes.firstOrNull()
+    /** Where the lake's surface is open (not inside a pipe through it). */
+    val lakeMask: LakeMask? = lake?.let { LakeMask.bake(route, it) }
 
     /** The lake whose water stands over (x, z), or null. */
     fun waterAt(x: Double, z: Double): LakeSpec? {

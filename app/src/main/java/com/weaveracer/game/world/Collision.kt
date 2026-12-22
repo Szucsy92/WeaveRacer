@@ -97,6 +97,23 @@ class Collision(val terrain: Terrain, solids: List<Solid>) {
         return out.hit
     }
 
+    /** The highest thing at (x, z): the ground, or a solid's surface over it (m). */
+    fun top(x: Double, z: Double): Double {
+        var best = terrain.height(x, z)
+        if (triangles > 0) {
+            val c = cz(z) * gx + cx(x)
+            for (e in start[c] until start[c + 1]) {
+                val o = list[e] * 9
+                val ax = t[o].toDouble(); val az = t[o + 2].toDouble(); val bx = t[o + 3].toDouble(); val bz = t[o + 5].toDouble(); val qx = t[o + 6].toDouble(); val qz = t[o + 8].toDouble()
+                val d = (bz - qz) * (ax - qx) + (qx - bx) * (az - qz); if (d < 1e-9 && d > -1e-9) continue
+                val u = ((bz - qz) * (x - qx) + (qx - bx) * (z - qz)) / d; val v = ((qz - az) * (x - qx) + (ax - qx) * (z - qz)) / d
+                if (u < 0 || v < 0 || u + v > 1) continue
+                val y = u * t[o + 1] + v * t[o + 4] + (1 - u - v) * t[o + 7]; if (y > best) best = y
+            }
+        }
+        return best
+    }
+
     /** How far (0..1) a ball of radius [r] gets from a to b before it touches anything (for the camera's arm). */
     fun sweep(ax: Double, ay: Double, az: Double, bx: Double, by: Double, bz: Double, r: Double, out: Touch, w: Work): Double {
         val len = sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay) + (bz - az) * (bz - az))

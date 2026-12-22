@@ -1036,6 +1036,28 @@ object Geo {
         return pruneBuriedCrowns(mergeTreeParts(parts), parts)
     }
 
+    /**
+     * A whole tree of few faces for the distance: the same lobes at the same places as [treeCanopy] (level 1: every lobe an icosahedron, 2: an octahedron), and a plain
+     * stem. Seven floats a vertex: position, 0 for the stem / 1 for the crown, normal. In the crown's own space (the stem's girth is set in the shader).
+     */
+    fun farTree(variant: Int, level: Int): Pair<FloatArray, ShortArray> {
+        val crown = if (level <= 1) treeCanopy(2, 0, variant) else {
+            val o = MeshData(floatArrayOf(1f, 0f, 0f, -1f, 0f, 0f, 0f, 1f, 0f, 0f, -1f, 0f, 0f, 0f, 1f, 0f, 0f, -1f), FloatArray(12), shortArrayOf(0, 2, 4, 4, 2, 1, 1, 2, 5, 5, 2, 0, 4, 3, 0, 1, 3, 4, 5, 3, 1, 0, 3, 5))
+            o.forEachVertex { _, v -> val k = crownRadius(v[0], v[1], v[2]) * 1.12f; v[0] *= k; v[1] *= k * (if (v[1] < 0) .45f else .8f); v[2] *= k }
+            o.computeNormals(); mergeTreeParts(lobeMatrices(variant).map { o to it })
+        }
+        val sides = if (level <= 1) 5 else 3; val n = crown.vertexCount; val v = FloatArray((n + sides * 2) * 7); val ix = ShortArray(crown.idx.size + sides * 6)
+        for (i in 0 until n) { for (a in 0..2) { v[i * 7 + a] = crown.pos[i * 3 + a]; v[i * 7 + 4 + a] = crown.nor[i * 3 + a] }; v[i * 7 + 3] = 1f }
+        val high = if (variant == 1) 17f else 11.5f
+        for (k in 0 until sides) for (e in 0..1) {
+            val th = 2 * PI * k / sides; val r = if (e == 0) .62f else .20f; val o = (n + k * 2 + e) * 7
+            v[o] = (cos(th) * r).toFloat(); v[o + 1] = if (e == 0) .2f else high; v[o + 2] = (sin(th) * r).toFloat(); v[o + 4] = cos(th).toFloat(); v[o + 6] = sin(th).toFloat()
+        }
+        crown.idx.copyInto(ix); var at = crown.idx.size
+        for (k in 0 until sides) { val a = n + k * 2; val b = n + (k + 1) % sides * 2; for (q in intArrayOf(a, a + 1, b, b, a + 1, b + 1)) ix[at++] = q.toShort() }
+        return v to ix
+    }
+
     /** True when the point is deep inside the canopy of this species (its lobes as drawn, [FORK_HIDE_DEPTH] of the surface radius). */
     private fun deepInCanopy(lobes: List<FloatArray>, p: FloatArray): Boolean {
         for (m in lobes) if (insideLobe(m, p[0], p[1], p[2], FORK_HIDE_DEPTH)) return true

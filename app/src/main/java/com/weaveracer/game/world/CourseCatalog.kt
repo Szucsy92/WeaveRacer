@@ -63,7 +63,7 @@ object CourseCatalog {
         caves = listOf(CaveSpec(7.9, 10.3, 13.0, 16.0, 0.38, listOf(9.1), 14.0)),
         ravines = listOf(RavineSpec(15.75, 16.45, 38.0, 170.0)), stretches = listOf(Stretch(15.75, 16.45, Way.DECK)),
         kicks = listOf(KickSpec(2.5, 3.0, 22.0), KickSpec(6.4, 2.6, 18.0, 6.0, 6.0), KickSpec(14.0, 3.0, 22.0), KickSpec(18.2, 3.0, 22.0)),
-        falls = listOf(5.6, 9.1),
+        falls = listOf(7.74, 9.1),
         branches = listOf(BranchSpec("The upper ledge", 10.7, 15.1, Level.HIGH, half = 6.5,
             knots = listOf(k(-272.0, -92.0, 18.0), k(-234.0, -146.0, 34.0), k(-190.0, -202.0, 45.0), k(-134.0, -256.0, 51.0), k(-68.0, -302.0, 48.0)), kicks = listOf(KickSpec(3.4, 2.2, 14.0)))),
         pads = listOf(1.2 to 0.0, 5.0 to 0.0, 10.5 to 0.0, 15.1 to 0.0, 18.9 to 4.0), bank = 0.8, tags = listOf("red gorge", "cave", "bridge", "falls"))
@@ -71,17 +71,17 @@ object CourseCatalog {
     // ───────── 4: the great canyon and the lake ─────────
     private val canyon = CourseSpec(
         "canyon", "Canyon Run", "Canyon, cavern and leaps, then under the lake in a glass pipe.", closed = true, laps = 2, half = 16.0,
-        knots = rounded(118.0, heights(0.0 to 22.0, 2.0 to 20.0, 5.0 to 8.0, 8.0 to 6.0, 10.0 to 22.0, 11.0 to 24.0, 12.0 to 10.0, 13.0 to -12.0, 14.0 to -19.0, 15.0 to -12.0, 16.0 to 10.0, 17.0 to 24.0, 20.0 to 40.0, 23.0 to 34.0, 25.0 to 24.0, 28.0 to 22.0),
+        knots = rounded(118.0, heights(0.0 to 22.0, 2.0 to 20.0, 5.0 to 8.0, 8.0 to 6.0, 10.0 to 22.0, 11.0 to 25.0, 12.0 to 13.0, 13.0 to -25.0, 14.0 to -26.0, 15.0 to -26.0, 16.0 to 17.0, 17.0 to 25.0, 20.0 to 40.0, 23.0 to 34.0, 25.0 to 24.0, 28.0 to 22.0),
             -640.0 to -180.0, -90.0 to -430.0, 640.0 to -330.0, 660.0 to 260.0, 20.0 to 330.0, -500.0 to 330.0),
         country = CountrySpec(36.0, 170.0, 0.42, 70.0, 28.0, 53),
         look = LookSpec("soil_canyon", 0x93582f, 0x6d7440, 0xa86a3e, 0xb06a40, 0x552c1e, 0x4f9fe0, 0xf0cfa0, 150.0, 850.0, sun = 0xffe0b4, crystal = 0x4fd0ff, leaf = 0x7f9440, trees = 0.12, treesOn = 0.0, boulders = 0.6, soilScale = 6.5),
         shoulders = listOf(ShoulderSpec(3.2, 7.4, 11.0), ShoulderSpec(20.6, 23.4, 14.0)),
         lands = listOf(LandSpec(-260.0, -300.0, 210.0, 40.0), LandSpec(180.0, -470.0, 210.0, 46.0), LandSpec(-250.0, 390.0, 220.0, 34.0)),
-        lakes = listOf(LakeSpec(650.0, -15.0, 185.0, 9.0, 44.0)), stretches = listOf(Stretch(11.85, 16.05, Way.PIPE), Stretch(24.10, 24.75, Way.DECK)),
+        lakes = listOf(LakeSpec(650.0, 45.0, 200.0, 9.0, 44.0)), stretches = listOf(Stretch(11.85, 16.05, Way.PIPE), Stretch(24.10, 24.75, Way.DECK)),
         jumps = listOf(JumpSpec(18.35, 42.0, 4.6, 30.0, 5.0, 36.0, 130.0)), ravines = listOf(RavineSpec(24.10, 24.75, 36.0, 160.0)),
         caves = listOf(CaveSpec(7.2, 9.4, 15.0, 18.0, 0.36, listOf(8.35), 15.0)),
         kicks = listOf(KickSpec(2.4, 3.0, 22.0), KickSpec(21.8, 3.0, 22.0), KickSpec(26.2, 3.2, 22.0)),
-        falls = listOf(5.2, 8.35),
+        falls = listOf(7.06, 8.35),
         pads = listOf(1.4 to 0.0, 6.8 to 0.0, 10.8 to 0.0, 17.75 to 0.0, 23.4 to 0.0, 26.8 to 0.0), bank = 0.8, tags = listOf("glass pipe", "cavern", "leaps", "bridge"))
 
     // ───────── 5: from the summit down ─────────
@@ -104,7 +104,7 @@ object CourseCatalog {
         stretches = listOf(Stretch(17.10, 17.90, Way.DECK), Stretch(27.20, 28.10, Way.DECK)),
         kicks = listOf(KickSpec(11.2, 2.8, 22.0), KickSpec(25.0, 3.0, 24.0), KickSpec(30.2, 3.0, 24.0)),
         shoulders = listOf(ShoulderSpec(0.0, 6.0, 12.0)),
-        falls = listOf(14.4, 35.0),
+        falls = listOf(14.4, 31.88),
         pads = listOf(2.4 to 0.0, 9.0 to 0.0, 16.3 to 0.0, 24.0 to 0.0, 36.6 to 0.0, 40.9 to 0.0, 44.0 to 0.0), bank = 0.9, tags = listOf("430 m down", "great leaps", "bridges", "snow"))
 
     // ───────── 6: out of the deep ─────────

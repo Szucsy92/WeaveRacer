@@ -3,7 +3,7 @@
 ## 3.0.0: a pályák
 
 - A talaj egyetlen magasság-textúra a GPU-n, 64 m-es darabokban, négy részletességgel (150 / 320 / 640 m-től ritkább), példányosítva: az egész domborzat 4 rajzhívás. Könnyített eszközön (`pp.lite` 2, 3) a váltás 0,65, illetve 0,45-ször közelebb van.
-- Barlang, híd, hurok, szikla: darabolva, a képen és a ködön kívüliek kimaradnak. A távoli fák ligetenként egy hívással, néhány lapból állnak; csak 88 m-en belül van teljes fa.
+- Barlang, híd, hurok, szikla: darabolva, a képen és a ködön kívüliek kimaradnak. A fák 88 m-ig teljesek, onnan ugyanaz a fa kevesebb lappal (100–150), kb. 180 m-től még kevesebbel (kb. 50) látszik, ligetenként és fajonként egy hívással.
 - Az ütközés egy rácsból keres: egy orb 120 al-lépése másodpercenként összesen kb. 0,02 ms képkockánként egy asztali magon, három ellenféllel 0,05–0,1 ms.
 - Egy pálya felépítése kb. 1 s asztali magon (telefonon több), háttérszálon, a kártyák lapozásakor; egyszerre legfeljebb két pálya van a memóriában.
 - Versenyben nincs mélységélesség, és a mozgáselmosás csak nagy tempónál, halványan megy.

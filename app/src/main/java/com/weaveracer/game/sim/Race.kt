@@ -67,7 +67,7 @@ const val RUN_START = 46.0
  * The race camera (a setting, 1.9.2): how far behind the orb it rides at rest [back] and how high over it [up] (m); at speed it falls back and the view opens
  * (see CameraRig). WOODLAND: the eye in the orb (it is not drawn then). NEAR: the orb just ahead. CHASE: the wide view.
  */
-enum class CameraView(val back: Double, val up: Double) { WOODLAND(0.0, 0.75), NEAR(3.6, 1.9), CHASE(6.9, 3.7) }
+enum class CameraView(val back: Double, val up: Double) { WOODLAND(0.0, 0.75), NEAR(3.6, 1.9), CHASE(6.0, 3.1) }
 
 /** The pod's top speed by difficulty (m/s): ~122, ~137 and ~151 km/h. Down a mountain it goes over it. */
 fun raceTop(d: Difficulty) = when (d) { Difficulty.EASY -> 37.4; Difficulty.NORMAL -> 41.8; Difficulty.HARD -> 46.2 }   // 1.9.1: 10 % over the old 34 / 38 / 42
@@ -443,7 +443,7 @@ private fun throughFalls(s: Simulation) {
     val r = s.race
     for (f in RaceTrack.world.placed.falls) {
         val dx = s.x - f.x; val dz = s.z - f.z
-        if (abs(dx * f.dx + dz * f.dz) < 1.6 && hypot(dx, dz) < f.half && r.y < f.y) r.splash = max(r.splash, 0.9)
+        if (abs(dx * f.dx + dz * f.dz) < 1.6 && hypot(dx, dz) < f.half && r.y < f.top) r.splash = max(r.splash, 0.9)
     }
 }
 

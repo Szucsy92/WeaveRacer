@@ -14,7 +14,7 @@ android {
         targetSdk = 35
         // The CI gives both: versionCode = the run number, versionName = the VERSION file
         versionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull() ?: (project.findProperty("ciVersionCode") as String?)?.toInt() ?: 1
-        versionName = System.getenv("APP_VERSION_NAME") ?: (project.findProperty("ciVersionName") as String?) ?: "3.0.0"
+        versionName = System.getenv("APP_VERSION_NAME") ?: (project.findProperty("ciVersionName") as String?) ?: "3.0.1"
         // Only 64-bit ARM (every phone of today): the WebRTC library is ~10 MB per ABI
         ndk { abiFilters += setOf("arm64-v8a") }
         // The updater looks for the latest release in the repository the build was made in
