@@ -12,7 +12,7 @@ class RoutesTest {
     @Test fun everyBranchForksAndJoinsWithoutAJump() {
         World.useCourse(true); RaceTrack.select(3)
         val all = Routes.all
-        assertTrue(RouteLevel.values().all { l -> all.any { it.level == l } })
+        assertTrue(listOf(RouteLevel.HIGH, RouteLevel.LOW).all { l -> all.any { it.level == l } })   // (2.7.3: the cave ways are not routes any more)
         for (b in all) {
             assertTrue(b.name, b.from >= 0 && b.to > b.from && b.to < RaceTrack.length)
             var s = b.from

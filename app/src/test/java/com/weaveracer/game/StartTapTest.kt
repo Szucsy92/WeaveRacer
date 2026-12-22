@@ -20,7 +20,7 @@ class StartTapTest {
     @Test fun aTapAboveOrBelowThePanelDoesNot() {
         assertFalse(startTapZone(w / 2, 40f, w, h, d))
         assertFalse(startTapZone(w / 2, 1050f, w, h, d))
-        assertFalse(startTapZone(w / 2 + 100f, 540f, w, h, d))   // on the panel itself
+        assertTrue(startTapZone(w / 2 + 100f, 540f, w, h, d))    // on the panel: its buttons take their own taps
     }
 
     @Test fun theScreenEdgesAndTheTopAndBottomBandsDoNot() {

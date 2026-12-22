@@ -20,11 +20,6 @@ object Routes {
             // the floor of the ravine beside and below the deck, entered and left from the side
             out.add(Branch("ravine $n", RouteLevel.LOW, from, to) { s -> b.off - side * 8.0 * (1 - ReliefPiece.smooth(0.3, 0.5, kotlin.math.abs(s - b.s) / b.len)) })
         }
-        if (Cave.active && RaceTrack.index == 3) {
-            val s0 = Cave.S0; val s1 = s0 + Cave.LEN
-            out.add(Branch("over the rock", RouteLevel.HIGH, s0 - Cave.APRON, s1) { s -> 18.0 - 12.0 * ReliefPiece.smooth(s0, s0 + 20.0, s) })
-            out.add(Branch("through the rock", RouteLevel.COVERED, s0, s1) { s -> Cave.hill.centre(s - s0) })
-        }
         return out
     }
 }

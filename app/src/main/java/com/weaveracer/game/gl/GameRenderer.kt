@@ -2240,16 +2240,6 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 }
                 a += 6.0
             }
-            // a beacon, a column of light, where the way forks off and where it joins again: it shows over the trees from afar
-            for (e in doubleArrayOf(br.from, br.to)) {
-                var d = e - here; if (d > tr.length / 2) d -= tr.length; if (d < -tr.length / 2) d += tr.length
-                if (d < -10 || d > 360) continue
-                val i = tr.indexAt(e); val l = 0.0   // the beacon stands in the middle where the V opens and closes
-                val px = tr.xs[i] - tr.dzs[i] * l; val pz = tr.zs[i] + tr.dxs[i] * l
-                val g = com.weaveracer.game.sim.World.surface(px, pz, false, groundHeight(px, pz))
-                val pulse = .75 + .25 * sin(t * 4.0 + e)
-                for (h in 0 until 10) bRace.add(px, g + 1.2 + h * 1.9, pz, 2.4, 2.4, forkColour(br.level), RACE_GLOW_ALPHA * pulse * (1.0 - h * .06), 1.0)
-            }
         }
         // the start line across the course (a row of white patches), if it is near
         fun near(arc: Double): Boolean { var d = arc - here; if (d > tr.length / 2) d -= tr.length; if (d < -tr.length / 2) d += tr.length; return d > -40 && d < 140 }
@@ -2263,21 +2253,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 l += 1.3; n++
             }
         }
-        // the boost pads: five rows of lemon patches, pulsing towards the way of travel
-        if (course) for (p in tr.pads) {
-            if (!near(p)) continue
-            var a = -RACE_PAD_LEN / 2
-            while (a <= RACE_PAD_LEN / 2) {
-                val i = tr.indexAt(p + a)
-                val rx = -tr.dzs[i]; val rz = tr.dxs[i]
-                val pulse = .45 + .55 * smoothRange(sin(a * .9 - t * 10.0), -.2, 1.0)
-                for (l in -2..2) {
-                    val px = tr.xs[i] + rx * l * (RACE_PAD_HALF * .45); val pz = tr.zs[i] + rz * l * (RACE_PAD_HALF * .45)
-                    bRaceFlat.add(px, groundHeight(px, pz) + .08, pz, 3.2, 3.2, Palette.racePad, .6 * pulse)
-                }
-                a += 2.4
-            }
-        }
+        // (2.7.3: the boost pads are no longer drawn on the ground, by request)
         // the pods are orbs, like the Follow orb of Woodland Weave Run: the glass sphere is drawn by drawFlowOrbsPass, its halo by buildOrbHalos;
         // here only the comet tail of light each leaves behind (orange while boosting). My own orb first (the camera is behind it), then the rivals'.
         if (!e.ownOrbHidden) orbTail(s, s.x, s.z, s.heading, r, ownOrbY(e), Palette.orbChoices[e.myOrbColour.mod(Palette.orbChoices.size)], 1.0, 0, t)

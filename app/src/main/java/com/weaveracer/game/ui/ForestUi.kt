@@ -271,8 +271,8 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
  * bottom 15% (status bar, navigation bar, their swipes). [density] converts the dp margins.
  */
 internal fun startTapZone(x: Float, y: Float, w: Float, h: Float, density: Float): Boolean {
-    val centre = w / 2f; val halfPanel = (176f + 14f) * density; val edge = 24f * density
-    return (x < centre - halfPanel || x > centre + halfPanel) && x > edge && x < w - edge && y > h * 0.15f && y < h * 0.85f
+    val edge = 24f * density   // (2.7.3: anywhere clear of the edges and the top and bottom bands: the panel is wide now, and a button or a swipe has taken its own touch already)
+    return x > edge && x < w - edge && y > h * 0.15f && y < h * 0.85f
 }
 
 // ---- glass pieces ------------------------------------------------------------------------------
@@ -709,7 +709,7 @@ private fun MenuContent(ui: UiState, a: Actions, updates: UpdateController, onSe
                 Spacer(Modifier.height(8.dp))
                 Seg(listOf(Difficulty.EASY to "Easy", Difficulty.NORMAL to "Normal", Difficulty.HARD to "Hard"), s.difficulty, a.setDifficulty, fill = true, widthFraction = 1f)
                 Text(
-                    "$RACE_LAPS laps against three computer pods. Tap beside this card to start. Hit the yellow pads.",
+                    "$RACE_LAPS laps against three computer pods. Tap anywhere else to start. Hit the yellow pads.",
                     color = Muted, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp),
                 )
                 if (onMulti != null) Pill("Multiplayer  ›", on = true, onClick = onMulti)
