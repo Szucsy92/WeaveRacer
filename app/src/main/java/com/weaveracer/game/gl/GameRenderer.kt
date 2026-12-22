@@ -2039,15 +2039,14 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         GL.glUseProgram(litProg)
         // the rings first (solid metal), then the glass and the water over them
         material(litProg, Palette.ringMetal, rough = .35f, metal = .7f)
+        if (s.race.tubeOn) GL.glUniform4f(loc(litProg, "uOrbClear"), s.x.toFloat(), (s.race.y + com.weaveracer.game.sim.Tube.LIFT).toFloat(), s.z.toFloat(), 1f)
         for (k in lakes) if (k.tube) for (p in WorldGeo.tubeRings(k)) {
-            // never between the eye and the orb: the rings from behind the eye to just past the pod are left out
-            val r = s.race
-            if (r.tubeOn && r.tubeLake === k && (p[0] - r.tubeU) * r.tubeDir in -(GameEngine.TUBE_CAM_BACK + 4.0)..3.0) continue
             val (c, way, rt, up) = World.tubeFrame(k, p[0]); val sc = TUBE_R + .05
             for (i in 0..2) { parent[i] = (rt[i] * sc).toFloat(); parent[4 + i] = (up[i] * sc).toFloat(); parent[8 + i] = way[i].toFloat(); parent[12 + i] = c[i].toFloat() }
             parent[3] = 0f; parent[7] = 0f; parent[11] = 0f; parent[15] = 1f
             uploadOne(ring, parent)
         }
+        GL.glUniform4f(loc(litProg, "uOrbClear"), 0f, 0f, 0f, 0f)
         GL.glEnable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA); GL.glDepthMask(false)
         GL.glDisable(GL.GL_CULL_FACE)   // (2.2.0: the glass is seen from inside too)
         material(litProg, Palette.glass, alpha = .16f, rough = .05f)

@@ -296,6 +296,7 @@ uniform int uCaveN;      // segments in use
 uniform vec4 uWater[4];   // the lakes: middle x, z, radius (0: none), water level
 uniform vec2 uLakeShape;
 uniform vec4 uWaterDir[4];   // that lake's tube: direction x, z, 1 if it has one, half its length
+uniform vec4 uOrbClear;      // the orb (xyz), 1 while the pipe's rings are drawn: they open where they would cover it
 uniform float uPipeCut;      // 1 while the water's surface is drawn: it is not drawn inside a tube (2.2.0: the tube is dry)
 // Is the point p inside the glass of the tube of the lake w (d: its direction, ...), [pad] m past the glass? The same axis as World.tubeAxisY.
 bool inPipe(vec3 p, vec4 w, vec4 d, float pad) {
@@ -482,6 +483,14 @@ void main() {
     gTreeFog = smoothstep(uTreeFade.x - 10.0, uTreeFade.x, dist);
     float cover = 1.0 - smoothstep(uTreeFade.x, uTreeFade.y, dist);
     if (cover < 1.0 && cover <= fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;
+  }
+  if (uOrbClear.w > 0.5) {
+    vec3 a = uOrbClear.xyz - uCam; vec3 b = vW - uCam;
+    float la = length(a); float lb = length(b);
+    if (lb < la + 1.5) {
+      float keep = smoothstep(0.11, 0.22, acos(clamp(dot(a, b) / max(la * lb, 1e-4), -1.0, 1.0)));
+      if (keep < 1.0 && keep <= fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;
+    }
   }
   if (uPipeCut > 0.5) { for (int i = 0; i < 4; i++) if (inPipe(vW, uWater[i], uWaterDir[i], 0.0)) discard; }   // (2.2.0) no water inside a tube
   if (uMode == 1) { o = vec4(finish(uColor, depth), texture(uTex, vUv).a * uAlpha); return; }
