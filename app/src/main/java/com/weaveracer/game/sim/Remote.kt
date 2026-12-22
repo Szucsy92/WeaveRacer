@@ -73,11 +73,12 @@ fun applyRemote(rv: Rival, track: RemoteTrack, t: Double) {
     rv.x = p.x; rv.z = p.z; rv.heading = p.heading
     val r = rv.race
     r.y = p.y
-    r.vx = p.vx; r.vz = p.vz; r.index = p.index; r.lap = p.lap; r.crossed = p.crossed
+    r.orb.nose.set(-kotlin.math.sin(p.heading), 0.0, -kotlin.math.cos(p.heading))
+    r.vx = p.vx; r.vz = p.vz; r.index = p.index; r.arc = RaceTrack.line.let { l -> l.s[p.index.coerceIn(0, l.n - 1)] }; r.lap = p.lap; r.crossed = p.crossed
     rv.turboOn = p.turbo
     r.turbo = if (p.turbo) 1.0 else 0.0
     val newest = track.last ?: return
-    if (newest.finishTime >= 0) { r.finished = true; r.finishTime = newest.finishTime; r.lap = maxOf(r.lap, RACE_LAPS) }
+    if (newest.finishTime >= 0) { r.finished = true; r.finishTime = newest.finishTime; r.lap = maxOf(r.lap, RaceTrack.laps) }
     r.time = t
     rv.heardAt = newest.t
 }

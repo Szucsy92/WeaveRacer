@@ -66,9 +66,10 @@ class ForestAudio(private val context: Context) {
     @Volatile private var released = false
     @Volatile private var orbLevel = 0f   // the Follow orb's drone (OrbDrone): 0 = silent, 1 = as near as can be
     @Volatile private var orbPan = 0f     // -1 left .. 1 right
-    @Volatile private var podSpeed = 0.0  // Race: the pod's speed (share of its top speed) and whether its engines sound (PodEngine)
-    @Volatile private var podOn = false
+    @Volatile private var voices: Array<VoiceCue?> = arrayOfNulls(OrbVoices.VOICES)   // Race: the orbs that are heard, each in its slot (OrbVoices)
+    @Volatile private var hitDepth = 1.0   // how deep the last hit's daze goes (a race only half dulls the music)
 
+    private val NOBODY = arrayOfNulls<VoiceCue>(OrbVoices.VOICES)
     private val handler = Handler(Looper.getMainLooper())
     private val attrs = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_GAME)
@@ -116,19 +117,20 @@ class ForestAudio(private val context: Context) {
     fun setMuffled(value: Boolean) { muffled = value }
     /** The Follow orb's drone: [level] 0..1 by how near it is, [pan] -1..1 by which side it is on. 0 level = silent. */
     fun setOrb(level: Float, pan: Float) { orbLevel = level; orbPan = pan }
-    /** Race: the pod's engines, [speed] the share of its top speed; [on] false fades them out (menu, pause, sound off). */
-    fun setPod(speed: Double, on: Boolean) { podSpeed = speed; podOn = on }
+    /** Race: the orbs that are heard now, each always in the same slot (null: silent). A new array each time. */
+    fun setVoices(cues: Array<VoiceCue?>) { voices = cues }
     fun onForeground() { foreground = true }
     fun onBackground() { foreground = false }
 
     /** A hit on a trunk: the music goes dull and comes back along curves, with a little reverb, as if he were dazed (Daze, 4.1.9). */
-    fun impactDip() {
+    fun impactDip(depth: Double = 1.0) {
+        hitDepth = depth
         hitBeforeNs = hitNs
         hitNs = System.nanoTime()
     }
 
     /** How dazed the sound is at [ns] (0..1): the deeper of the last two hits' curves. */
-    private fun dazeAt(ns: Long): Double = max(Daze.envelope((ns - hitNs) / 1e9), Daze.envelope((ns - hitBeforeNs) / 1e9))
+    private fun dazeAt(ns: Long): Double = hitDepth * max(Daze.envelope((ns - hitNs) / 1e9), Daze.envelope((ns - hitBeforeNs) / 1e9))
 
     fun play(sting: Sting) {
         val data = stings[sting] ?: return
@@ -214,8 +216,8 @@ class ForestAudio(private val context: Context) {
             var dazeK = 0.0
             var verbOn = false
             val chunkNs = (chunkFrames * 1_000_000_000L) / RATE
-            // the pod's engines (Race), rendered a chunk at a time and added to the mix
-            val pod = PodEngine(RATE)
+            // the orbs' voices (Race), rendered a chunk at a time and added to the mix
+            val pod = OrbVoices(RATE)
             val podL = FloatArray(chunkFrames); val podR = FloatArray(chunkFrames)
             try {
                 while (!released && !isInterrupted) {
@@ -280,7 +282,7 @@ class ForestAudio(private val context: Context) {
                     val droning = droneLv > 0.0005f
                     var pl = dronePos - lagL; if (pl < 0) pl += drone.size
                     var pr = dronePos - lagR; if (pr < 0) pr += drone.size
-                    pod.set(podSpeed, podOn && enabled)
+                    pod.set(if (enabled && running) voices else NOBODY)
                     podL.fill(0f); podR.fill(0f)
                     if (!pod.silent) pod.render(chunkFrames, podL, podR)
                     for (i in 0 until chunkFrames) {
@@ -310,8 +312,8 @@ class ForestAudio(private val context: Context) {
                             if (++dronePos >= drone.size) dronePos = 0
                         }
                         val sL = soft(dvL); val sR = if (dvR == dvL) sL else soft(dvR)
-                        out[i * 2] = (mL + sL + podL[i]).toInt().coerceIn(-32768, 32767).toShort()
-                        out[i * 2 + 1] = (mR + sR + podR[i]).toInt().coerceIn(-32768, 32767).toShort()
+                        out[i * 2] = (mL + sL + soft(podL[i])).toInt().coerceIn(-32768, 32767).toShort()
+                        out[i * 2 + 1] = (mR + sR + soft(podR[i])).toInt().coerceIn(-32768, 32767).toShort()
                         if (++pos >= frames) pos = 0
                     }
                     if (fadeSrc != null && fadeDone >= fadeTotal) oldPcm = null

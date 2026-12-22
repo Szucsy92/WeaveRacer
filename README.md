@@ -1,20 +1,16 @@
 # Weave Racer
 
-Glass orbs (once twin-engine hover pods), a metre over the floor of a misty forest, three laps through the trees: against the computer, or against your
-friends, phone to phone.
+Glass orbs racing over seven courses: through woods, dunes, gorges and canyons, down a mountain, up through caverns and round loops. Against the computer, or against your friends, phone to phone.
+The terrain itself is the track: slopes, crests and drops are real, and what you see is what you roll on.
 
 ## Playing
-- **Your orb:** a chase camera rides behind and above it (never into the crowns); pick its colour in the settings (5 colours): the other players see it, and so does the launcher icon (Woodland's trees with an orb of your colour between them; it changes when you leave the game).
-- **Free ride (default):** an endless open world – hills, ramps to jump, canyons, tunnels through rock, waterfalls, lakes to skim
-  and glass tubes under them, sparse trees. No laps, no rivals: just ride. Details: `docs/world.md`.
-- **Race:** the course race below (pick it in the menu).
-- **Single player (Race):** tap beside the menu card. Three computer pods start behind you (their pace and lines follow the difficulty:
-  Easy / Normal / Hard). Steer by tilting the phone (or by touch, in the settings). Stay in the lit corridor, hit the yellow boost pads
-  (+32 % for 2.4 s), keep off the trunks: a crash bounces you off and takes two thirds of your speed. After the finish line the result
-  shows every pod's time.
+- **Pick a course:** swipe the cards on the start card; the one on show is raced. Forest Loop, Wave Hopper, Gorge Run, Canyon Run, Mountains, Underground Ascent, Rollercoaster (`docs/world.md`).
+- **Your orb:** pick its colour in the settings (5 colours, each with a hum of its own): the other players see and hear it, and the launcher icon takes it too.
+- **Race:** tap beside the card. Three computer orbs start with you (Easy / Normal / Hard). Steer by tilting the phone (or by touch, in the settings); the right side of the screen speeds up, the left side brakes. Violet lines are the edges of the way, arrows show a fork before it comes, a bright bar is the lip of a jump.
+- **Camera** (settings): Far (the default), Close, or Woodland (the eye in the orb).
 - **Multiplayer:** in the menu, Multiplayer. Set your name; **Share my link** sends your link to a friend (any app). They open it, or
   paste the whole message in **Add friend**: you are friends on both phones. A green dot means the friend's game is open now. Tick one or
-  more friends and **Challenge** (in Race) or **Ride together** (in Free ride): they get an invite (Accept / Decline). When everyone has answered (or you press **Start now**), the race
+  more friends and **Challenge**: they get an invite (Accept / Decline). When everyone has answered (or you press **Start now**), the race
   starts on all phones at the same moment, with the countdown. Everyone sees everyone else's pod live on the same course; the board on
   the right shows the order. A race with friends cannot be paused; **leave** (or Back) quits it.
 
@@ -34,17 +30,16 @@ The APK is built by GitHub Actions (`.github/workflows/app-build.yml`) after eve
 game updates itself from the releases of the repository it was built in. Signing as in OurPlace: on the first run the workflow makes
 the game's own key once and keeps it, encrypted, on the `signing` branch (with its password in `keystore.pass` there, unless an
 `ANDROID_KEYSTORE_PASSWORD` secret is set); every later build is signed with it. **Do not delete the `signing` branch**: with a new
-key the installed game cannot be updated. Nothing has to be set up for the first build. Version: the `VERSION` file (now 0.2.0).
+key the installed game cannot be updated. Nothing has to be set up for the first build. Version: the `VERSION` file.
 Only 64-bit ARM phones (arm64-v8a).
 
 ## Code
-Kotlin, OpenGL ES 3, Jetpack Compose; the engine is Woodland Weave Run's (`docs/woodland-base.md`).
-- `sim/Race.kt` – the course, the pods' physics, the computer pods, laps, standings; `sim/Remote.kt` – a remote pod's buffer and blend.
-- `net/Protocol.kt` – codes, links, rooms, messages, the 44-byte state, the clock (pure, tested); `net/RaceNet.kt` – friends, invites,
-  the start, the race room; `net/Transport.kt` – the WebRTC link with its two channels and the relay fallback; `net/NostrSignaling.kt`,
-  `net/RoomCrypto.kt`, `net/Schnorr.kt` – the signalling (from OurPlace).
-- `GameEngine.kt` – the race camera, events, the multiplayer start and the states in and out; `gl/GameRenderer.kt` `buildRace` – the
-  course and the pods drawn in light; `audio/PodEngine.kt` – the engines' sound; `ui/ForestUi.kt` – the menu, the multiplayer card,
-  the invite, the race HUD and the result.
+Kotlin, OpenGL ES 3, Jetpack Compose; the engine under it is Woodland Weave Run's (`docs/woodland-base.md`).
+- `world/` – the course engine: courses as data, terrain, solids, collision, placement (`docs/world.md`). Pure Kotlin, portable.
+- `sim/OrbMotion.kt` – how an orb rolls, flies and holds on; `sim/CameraRig.kt` – the camera; `sim/Race.kt` – the race, the computer orbs, laps, standings (`docs/race.md`); `sim/Remote.kt` – a friend's orb.
+- `gl/CourseRenderer.kt`, `gl/CourseShaders.kt` – the course on the GPU; `gl/GameRenderer.kt` – the frame, trees, orbs, light, effects.
+- `audio/OrbVoices.kt` – the hum of every orb, in space.
+- `net/` – friends, invites, the start, the states (`docs/multiplayer.md`).
+- `GameEngine.kt` – ties them together; `ui/ForestUi.kt`, `ui/CourseCards.kt` – the screens.
 
-Tests (pure JVM, `./gradlew testDebugUnitTest`): `RaceTest`, `RivalsTest`, `ProtocolTest`, `PodEngineTest`, plus the engine's own.
+Tests (pure JVM, `./gradlew testDebugUnitTest`): `CourseWorldTest` rides every course, `CameraRigTest` flies the camera over them, and the rest.

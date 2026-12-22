@@ -5,6 +5,7 @@
  */
 package com.weaveracer.game
 
+import com.weaveracer.game.sim.AI_SLEW_OPEN
 import com.weaveracer.game.sim.AiLife
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -51,6 +52,6 @@ class AiLifeTest {
         val dt = 1.0 / 60
         var prev = a.steer; var worst = 0.0
         for (k in 0 until 120) { val s = a.slewed(if ((k / 30) % 2 == 0) 1.0 else -1.0, dt, false); worst = max(worst, abs(s - prev)); prev = s }
-        assertTrue("open: at most 2 per second, got ${worst * 60}", worst * 60 <= 2.0 + 1e-6)
+        assertTrue("open: at most $AI_SLEW_OPEN per second, got ${worst * 60}", worst * 60 <= AI_SLEW_OPEN + 1e-6)
     }
 }

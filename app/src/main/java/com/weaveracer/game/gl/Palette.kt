@@ -14,6 +14,8 @@ object Palette {
     fun encodeSrgb(v: Float) = if (v <= 0.0031308f) 12.92f * v else 1.055f * v.coerceAtLeast(0f).pow(1f / 2.4f) - 0.055f
     fun encodeSrgb(rgb: FloatArray) = FloatArray(3) { encodeSrgb(rgb[it].coerceIn(0f, 1f)) }
 
+    /** An sRGB hex colour in linear light. */
+    fun linear(hex: Int) = lin(hex)
     private fun lin(hex: Int) = floatArrayOf(
         decodeSrgb(((hex shr 16) and 255) / 255f),
         decodeSrgb(((hex shr 8) and 255) / 255f),
@@ -42,23 +44,17 @@ object Palette {
     /** The Follow orb's colour as set in the developer settings (0xRRGGBB, sRGB; 4.2.0): written into [followOrb] in place, read live. */
     fun setFollowOrb(hex: Int) { val c = lin(hex); followOrb[0] = c[0]; followOrb[1] = c[1]; followOrb[2] = c[2] }
 
-    // Race (0.1.0): the course's edge lights (blue on the left, amber on the right, white-hot cores), the start line, the boost pads, and
-    // the pod's two engines (their exhaust, orange while boosting) with the crackling beam between them.
-    val raceLeft = lin(0x8f00ff); val raceRight = lin(0xc61bff);   // (2.7.0) electric violet, and a hotter electric purple on the other side
+    // The race: the edges of the way, the ways that part from it, a jump's lip, an orb's tail while it boosts.
+    val raceEdge = lin(0x8f00ff)   // electric violet: the edges of the way, on every course
     /** (2.7.0) The ways that fork off the course, told apart by where they go: over (a bridge, the rock), below (the ravine) and through (a cave). */
-    val forkHigh = lin(0xff3df0); val forkLow = lin(0x4f6bff); val forkCover = lin(0xe6b8ff); val ringBlue = lin(0x2f8cff); val raceCore = lin(0xfff4e0)
-    val raceLine = lin(0xf2f2f2); val racePad = lin(0xeaff40)
-    /** The open world (0.3.0): rock, the lakes' water, the tube's glass and rings, the waterfalls' streaks and spray, the ramps' lights. */
-    val rock = lin(0x7c7a74); val water = lin(0x1c619c); val glass = lin(0xbfe8f0); val ringMetal = lin(0x30343a)
-    val fall = lin(0xd9eef5); val spray = lin(0xb4cdd6); val rampLight = lin(0xffc93a)
-    /** Under the water (in a tube): the fog's colour. */
-    val deep = lin(0x0a4a7c)
+    val forkHigh = lin(0xff3df0); val forkLow = lin(0x4f6bff); val forkCover = lin(0xe6b8ff)
+    val racePad = lin(0xeaff40)
+    /** The spray at the foot of a waterfall. */
+    val spray = lin(0xb4cdd6)
 
-    /** The pods' engine colours by grid slot (the player's own pod keeps raceExhaust): each rival is told apart by its glow. */
     /** The orb colours a player can pick (ui.OrbChoice), in linear light; the computer orbs and the other players use them too. */
     val orbChoices: Array<FloatArray> = Array(com.weaveracer.game.ui.OrbChoice.COUNT) { lin(com.weaveracer.game.ui.OrbChoice.RGB[it]) }
-    val rivalColours = arrayOf(lin(0x8fd0ff), lin(0xff5ad7), lin(0x7dff6a), lin(0xffd23a), lin(0xb07bff), lin(0xff6a4a), lin(0x4af0ff), lin(0xffffff))
-    val raceExhaust = lin(0x8fd0ff); val raceTurbo = lin(0xff7a1a); val raceBeam = lin(0x7ff6ff); val raceBody = lin(0xb8c4d6)
+    val raceTurbo = lin(0xff7a1a)
 
     // Survive: the light the pursuer throws from behind him (pursuer, the flood and the ground tint), the rim it lights on the trunks
     // (pursuerRim, sRGB-like, the shader's own mix) and the motes once it is there (pursuerMotes). They follow the orb's colour (4.2.1).

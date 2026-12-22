@@ -10,6 +10,9 @@ import com.weaveracer.game.audio.Cue
 import com.weaveracer.game.audio.ForestAudio
 import com.weaveracer.game.audio.Haptics
 import com.weaveracer.game.audio.OrbDrone
+import com.weaveracer.game.audio.OrbEar
+import com.weaveracer.game.audio.OrbVoices
+import com.weaveracer.game.audio.VoiceCue
 import com.weaveracer.game.gallery.Gallery
 import com.weaveracer.game.gallery.GalleryItem
 import com.weaveracer.game.audio.Sting
@@ -27,6 +30,7 @@ import com.weaveracer.game.net.RaceNet
 import com.weaveracer.game.net.Session
 import com.weaveracer.game.data.DEFAULT_TREES
 import com.weaveracer.game.sim.*
+import com.weaveracer.game.world.CourseCatalog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -52,8 +56,10 @@ class CameraPose {
     var ex = 0.0; var ey = 1.6; var ez = 0.0
     var tx = 0.0; var ty = 1.6; var tz = -18.0
     var rotX = 0.0; var rotY = 0.0; var rotZ = 0.0
-    /** (2.2.0) The eye's up: (0, 1, 0), but in a lake's glass tube, where the pod rolls round, towards the axis. */
+    /** The eye's up: (0, 1, 0), but in a race it goes round a loop with the orb. */
     var upX = 0.0; var upY = 1.0; var upZ = 0.0
+    /** The height of the view (degrees): it opens with the speed in a race. */
+    var fov = 72.0
 }
 
 /** What Compose draws. Immutable, published a few times per second. */
@@ -83,7 +89,9 @@ data class UiState(
 data class RaceHud(
     val countdown: Int = 0,           // 3, 2, 1 before the go, 0 after
     val time: Double = 0.0,
-    val lap: Int = 1, val laps: Int = RACE_LAPS,
+    val lap: Int = 1, val laps: Int = 3,
+    /** How much of the race is done (0..100). */
+    val done: Int = 0,
     val lastLap: Double = -1.0, val bestLap: Double = -1.0,
     val kmh: Int = 0,
     val turbo: Boolean = false,
@@ -184,7 +192,7 @@ class GameEngine(
     private var uiBestSecrets = 0
     private var uiTotalCatches = 0
     // Race: the records (kept in the settings store), and what was already announced (the countdown's beeps, laps, the boost, the finish)
-    private var raceRecordTime = -1.0; private var raceRecordLap = -1.0
+    private val recordTime = HashMap<String, Double>(); private val recordLap = HashMap<String, Double>()
     /** The multiplayer (set by the activity); [netRace] while a race with other players runs (or its result shows). */
     var net: RaceNet? = null
         set(v) { field = v; v?.myColour = settings.orbColour }
@@ -197,14 +205,8 @@ class GameEngine(
     private var myPlace = 1
     private var lastSplash = 0.0; private var lastLand = -99.0
     private var lastCount = -1; private var lastLapN = 0; private var lastTurbo = 0.0; private var raceDone = false
-    /** The ground under the pod, smoothed: it hovers over the bumps instead of following each one (the renderer hangs the engines on it). */
-    var podY = 0.0; private set
-    private var podYSet = false
-    private var lookPitch = 0.0
-    private var tubeCamTh = 0.0   // (2.2.0) the angle round the glass tube the camera is at: it follows the pod's, smoothed
-    /** 0..1: the camera in a ridge's tunnel (dark), under a lake's water in its tube (blue fog): the renderer reads these. */
-    var tunnelK = 0.0; private set
-    var underwaterK = 0.0; private set
+    /** The race's camera (sim/CameraRig): the renderer reads how dark it is where it is. */
+    val rig = CameraRig()
 
     private val _ui = MutableStateFlow(UiState())
     val ui: StateFlow<UiState> = _ui
@@ -220,8 +222,8 @@ class GameEngine(
         touchMode = next.touch
         trace.enabled = next.runLog   // the diary is written only while it is switched on (developer settings)
         uiBest = next.best; uiLast = next.last
-        if (next.raceBestMs > 0) raceRecordTime = if (raceRecordTime < 0) next.raceBestMs / 1000.0 else minOf(raceRecordTime, next.raceBestMs / 1000.0)
-        if (next.raceBestLapMs > 0) raceRecordLap = if (raceRecordLap < 0) next.raceBestLapMs / 1000.0 else minOf(raceRecordLap, next.raceBestLapMs / 1000.0)
+        for ((c, ms) in next.raceBest) recordTime[c] = minOf(recordTime[c] ?: 1e9, ms / 1000.0)
+        for ((c, ms) in next.raceBestLap) recordLap[c] = minOf(recordLap[c] ?: 1e9, ms / 1000.0)
         uiBestSecrets = max(uiBestSecrets, next.bestSecrets)
         uiTotalCatches = max(uiTotalCatches, next.totalCatches)
         audio.setMode(next.sound, next.music, inRun())
@@ -252,14 +254,25 @@ class GameEngine(
         applySelection()
         // single player: three computer pods behind you
         s.raceField = if (s.mode == GameMode.RACE) aiField(AI_RIVALS, s.difficulty, settings.orbColour) else emptyList(); s.raceSlot = 0
-        // a different course every game (1.8.0): one of the eight, at random, never the one just raced (beginRun puts the pod on its grid, and so selects it)
-        if (s.mode == GameMode.RACE) { s.trackId = if (CoursePick.index in 0 until Courses.count) CoursePick.index else Courses.pickNext(lastRaceTrack); lastRaceTrack = s.trackId; s.cell = ""; keyCx = Int.MIN_VALUE }
+        // the course on the card (CoursePick), or the next in order; beginRun puts the orb on its grid, and so builds and selects it
+        s.trackId = if (CoursePick.index in 0 until CourseCatalog.count) CoursePick.index else CourseCatalog.next(lastRaceTrack)
+        lastRaceTrack = s.trackId; s.cell = ""; keyCx = Int.MIN_VALUE
         beginRun(s)
         touch = 0.0; touchHold = null; touchSteer.reset(); tilt = 0.0
         recenterTilt()
         // The relics come back every run (beginRun cleared them); only the best count is kept.
         secretCount = s.found.size
         audio.play(Sting.START)
+        publish(force = true)
+    }
+
+    /** The card on show: its course (built already, so this thread does not wait) stands behind the menu, and its records are shown. */
+    fun showCourse(index: Int) = post {
+        val s = sim
+        if (s.phase != Phase.MENU && s.phase != Phase.FALLEN || !s.mode.pod || netRace || Gallery.active || CourseCatalog.norm(index) == RaceTrack.index) return@post
+        s.trackId = CourseCatalog.norm(index); lastRaceTrack = s.trackId
+        s.reset(s.difficulty, s.mode, Phase.MENU, s.elapsed)
+        keyCx = Int.MIN_VALUE; previousPhase = Phase.MENU
         publish(force = true)
     }
 
@@ -298,7 +311,7 @@ class GameEngine(
         val mine = ss.entries.firstOrNull { it.dev == n.me.dev } ?: return
         s.pause = PauseState.NONE
         s.mode = if (ss.rules.course == 1) GameMode.RACE else GameMode.RIDE   // (0: the free ride together, 1: the course race)
-        s.trackId = Courses.norm(ss.rules.track)   // (the host's course: the same on every phone; an older phone sends none: the first)
+        s.trackId = CourseCatalog.norm(ss.rules.track)   // (the host's course: the same on every phone; an older phone sends none: the first)
         s.difficulty = Difficulty.values()[ss.rules.difficulty.coerceIn(0, 2)]
         s.raceField = ss.entries.filter { it.dev != mine.dev }.map { RivalSpec(it.dev, it.name, RivalKind.REMOTE, it.slot, colour = it.colour) }
         netColour = mine.colour
@@ -418,19 +431,26 @@ class GameEngine(
 
     private fun rebuildWorldIfNeeded() {
         val s = sim
-        // The Race mode moves 3-4 times as fast: the window of trees (90 m round the centre cell, RACE_RADIUS; the fog is pushed out to
-        // about 60 m from the chase camera, see GameRenderer.racePush) is made again only every third cell (18 m), so it is rebuilt about as
-        // often per second as on foot.
-        val race = s.mode.pod
+        // An orb moves 3-4 times as fast as the runner: the window of trees round it is made again only every third cell (18 m), so about as often per second as on foot.
+        val race = s.mode.pod && !Gallery.active
+        if (race) Footing.course() else Footing.forest(s.x, s.z)
         val step = if (race) 3 else 1
         val cx = floor(s.x / (CELL * step)).toInt() * step; val cz = floor(s.z / (CELL * step)).toInt() * step
         if (s.cell.isNotEmpty() && cx == keyCx && cz == keyCz && s.universe == keyUniverse) return
         keyCx = cx; keyCz = cz; keyUniverse = s.universe
         s.cell = "$cx,${cz}u${s.universe}"
+        if (race) {   // the course's own trees (world/Placement), those within reach
+            s.trees = grove(s.x, s.z)
+            secrets = emptyList(); gates = emptyList(); dayGates = emptyList()
+            worldCx = cx; worldCz = cz
+            refreshForestPollen(cx, cz, s.universe)
+            worldVersion++
+            return
+        }
         val level = levelOf(s.difficulty)
         // The forest layout is the same in every universe: nothing re-rolls (no trees popping up in front of the runner) when
         // a black hole is entered or left. Only the hue changes with the universe (4.1.0: the holes and their clearings stay too).
-        var trees = treesAround(cx, cz, level.treeGap, if (race) RACE_RADIUS else RADIUS)
+        var trees = treesAround(cx, cz, level.treeGap, RADIUS)
         if (s.mode == GameMode.FREEROAM) {
             secrets = secretsAround(s.x, s.z)
             gates = gatesAround(s.x, s.z)
@@ -443,14 +463,25 @@ class GameEngine(
                     holes.all { hypot(x - it.x, z - it.z) > HOLE_CLEARING }
             trees = trees.filter { open(it.x, it.z) }
         } else { secrets = emptyList(); gates = emptyList(); dayGates = emptyList() }
-        // the pods: the free ride's thinner forest (with its clearings: the water, the rock, the ramps), the course's corridor clear of trunks
-        if (s.mode == GameMode.RIDE) trees = treesAround(cx, cz, RIDE_TREES, RACE_RADIUS)
-        if (s.mode.pod) trees = trees.filter { World.keeps(it) && (s.mode != GameMode.RACE || raceKeeps(it)) }
         if (Gallery.active) trees = galleryScene(trees)
         s.trees = trees
         worldCx = cx; worldCz = cz
         refreshForestPollen(cx, cz, s.universe)
         worldVersion++
+    }
+
+    // The course's trees, by cells of 48 m, made once a course.
+    private var groveOf = -1; private val groveCells = HashMap<Long, ArrayList<Tree>>()
+    private fun groveKey(a: Int, b: Int) = (a.toLong() shl 32) xor (b.toLong() and 0xffffffffL)
+    private fun grove(x: Double, z: Double): List<Tree> {
+        val share = (Tuning.trees / (DEFAULT_TREES / 100.0))   // (the developer's Trees slider thins them)
+        if (groveOf != RaceTrack.epoch) {
+            groveOf = RaceTrack.epoch; groveCells.clear()
+            for (p in RaceTrack.world.placed.plants) groveCells.getOrPut(groveKey(floor(p.x / 48).toInt(), floor(p.z / 48).toInt())) { ArrayList() }.add(Tree(p.x, p.z, p.scale, "c${RaceTrack.index}:${(p.x * 10).toInt()},${(p.z * 10).toInt()}"))
+        }
+        val out = ArrayList<Tree>(); val a = floor(x / 48).toInt(); val b = floor(z / 48).toInt()
+        for (i in -3..3) for (j in -3..3) for (t in groveCells[groveKey(a + i, b + j)] ?: continue) if (hypot(t.x - x, t.z - z) < 112 && (share >= 1.0 || hash(floor(t.x).toInt(), floor(t.z).toInt(), 77) < share)) out += t
+        return out
     }
 
     /** Sparse, deterministic forest pollen. Only recycled when it leaves the visible area. */
@@ -489,7 +520,7 @@ class GameEngine(
             onPhase(s.phase, floor(s.distance).toInt())
         }
         audio.setMode(settings.sound, settings.music, inRun())
-        if (s.impact > 0 && lastImpact <= 0) { buzz(65); audio.impactDip() }
+        if (s.impact > 0 && lastImpact <= 0) { buzz(65); audio.impactDip(if (s.mode.pod) 0.5 else 1.0) }   // (a race dulls the music half as deep)
         lastImpact = s.impact
 
         // Survive sequence: lights die, a dark moment, then the pursuer arrives.
@@ -539,11 +570,6 @@ class GameEngine(
             orbLv = OrbDrone.level(g, fx, burst); orbPan = OrbDrone.pan(dx * cos(s.heading) - dz * sin(s.heading), g)
         }
         if (surviveOn(s)) orbLv = max(orbLv, OrbDrone.chaseLevel(redMix, s.threat))
-        // The race: a hit from another pod is a catch (Race.kt): the orb's drone surges at the slide apart and again when the lens kicks, as in Woodland.
-        if (s.mode.pod) {
-            val burst = max(OrbDrone.burst(s.foCaughtT), if (s.foRunT > 0.0 && s.foCaughtT < 0.0) OrbDrone.burst(FOLLOW_CATCH_RUN - s.foRunT) else 0.0)
-            if (burst > 0.0) orbLv = max(orbLv, OrbDrone.level(OrbDrone.NEAR_M, 1.0, burst))
-        }
         audio.setOrb(orbLv, orbPan)
     }
 
@@ -915,197 +941,52 @@ class GameEngine(
     }
 
     private var fallBack = 0.0; private var fallBackDone = false
-    private var chaseY = 0.0; private var chaseSet = false   // the race camera's height (see raceCamera)
-    private var caveDrop = 0.0
-    private var chaseBoom = CameraView.CHASE.back; private var boomSet = false   // how far behind the orb the race camera is now (see chaseReach)
-    /** How far behind the orb the race camera is now (m): the renderer pushes the fog out by it (GameRenderer.racePush). */
-    val cameraBack: Double get() = chaseBoom
     /** The eye is in the orb (the Woodland view): my own orb and its halo are not drawn then. */
-    val ownOrbHidden: Boolean get() = sim.mode.pod && chaseBoom < 1.2
-    private val camTrees = ArrayList<Tree>(32)                        // the trunks near the boom, gathered once a frame
+    val ownOrbHidden: Boolean get() = sim.mode.pod && rig.boom < 1.3
+    private val camTrees = ArrayList<Tree>(16)
 
-    /**
-     * The chase camera's arm (1.3.1): how far behind the orb (m, at most CHASE_BACK) the eye may sit. A sweep from the orb back along the view:
-     * the first place where a trunk (bark + CAM_CLEAR), the rock of a ridge or canyon wall, a tube's glass or the rising ground comes within
-     * the camera's reach ends it, so the camera is never in or behind anything it could be stuck in. It comes in at once and goes out again
-     * gently (see [raceCamera]). Never shorter than CHASE_MIN_BACK.
-     */
-    private fun chaseReach(s: Simulation, vh: Double, up: Double): Double {
-        val r = s.race
-        val bx = sin(vh); val bz = cos(vh)
-        camTrees.clear()
-        val back = settings.cameraView.back
-        val gather = back + CAM_CLEAR + 5.0
-        for (tree in s.trees) {
-            if (s.cleared.contains(tree.id)) continue
-            val dx = tree.x - s.x; val dz = tree.z - s.z
-            if (dx * dx + dz * dz <= gather * gather) camTrees.add(tree)
-        }
-        var t = CHASE_STEP
-        var free = back
-        while (t <= back + 1e-6) {
-            val px = s.x + bx * t; val pz = s.z + bz * t
-            var blocked = false
-            for (tree in camTrees) {
-                val (ax, az) = tree.collisionRadii
-                val need = (ax + az) * 0.5 - BODY_RADIUS + CAM_CLEAR
-                val dx = px - tree.x; val dz = pz - tree.z
-                if (dx * dx + dz * dz < need * need) { blocked = true; break }
-            }
-            if (!blocked && World.pushOut(px, pz, podY, CAM_CLEAR, r.inTube) != null) blocked = true   // (1.9.4: CAM_CLEAR, not +0.5: a pod hugging a wall is itself ~1 m from it, so every point of the arm used to count as blocked)
-            if (!blocked) {
-                // the line of the boom rises from the orb's eye height to the camera's: ground over it (a crest behind) ends it too
-                val line = podY + 1.0 + (up - 1.0) * (t / back)
-                if (World.surface(px, pz, r.inTube, podY) + CAM_GROUND > line) blocked = true
-            }
-            if (blocked) { free = t - CHASE_STEP; break }
-            t += CHASE_STEP
-        }
-        return free.coerceAtLeast(0.0)   // (1.9.4: it may come all the way in, into the orb (not drawn then, see ownOrbHidden): an arm forced out to 1.8 m put the eye through a wall the pod was hugging)
-    }
-
-    /** The last resort when even the shortest arm ends in a trunk: the eye is pushed out of the bark's circle (plus CAM_CLEAR) of the trunks [camTrees] holds. */
-    private fun eyeOutOfBoomTrees(c: CameraPose) {
-        for (tree in camTrees) {
-            val (ax, az) = tree.collisionRadii
-            val need = (ax + az) * 0.5 - BODY_RADIUS + CAM_CLEAR
-            val dx = c.ex - tree.x; val dz = c.ez - tree.z
-            val d2 = dx * dx + dz * dz
-            if (d2 >= need * need) continue
-            val d = sqrt(d2)
-            if (d < 1e-6) { c.ex += need; continue }
-            c.ex = tree.x + dx / d * need; c.ez = tree.z + dz / d * need
-        }
-    }
-
-    /**
-     * The Race mode's eye: in the pod's cockpit, a metre over the smoothed ground, looking where the pod points (in a drift the world slides
-     * sideways past). It banks with the steering, hums faster with the speed, kicks at a crash, and in the menu the drag looks round.
-     */
+    /** The race's eye: the rig's (sim/CameraRig), and on it the kick of a crash and the menu's look round. The lamp stays with the orb. */
     private fun raceCamera(raw: Double) {
-        val s = sim; val r = s.race; val t = s.elapsed
-        val c = camera
-        // the pod's own height (over ramps, hills, water, in the air): on the ground a little smoothed (the small bumps), in the air as it flies
-        val fx = -sin(s.heading); val fz = -cos(s.heading)
-        val g = r.y
-        if (!podYSet || r.air > 0) { podY = g; podYSet = true } else podY += (g - podY) * min(1.0, raw * 18.0)
-        // a landing: the eye dips with it
-        val sinceLand = t - r.landAt
-        val land = if (sinceLand in 0.0..0.45) -sin(sinceLand / .45 * PI) * min(1.0, r.landV / 14.0) * .35 else 0.0
-        // what the camera is in: a tunnel's dark, a tube under the water (the renderer darkens and tints by these)
-        tunnelK += (max(World.inTunnel(s.x, s.z, r.y), max(com.weaveracer.game.sim.Cave.dark(s.x, s.z, r.y), com.weaveracer.game.sim.Arches.dark(s.x, s.z))) - tunnelK) * min(1.0, raw * 4.0)
-        val wet = if (!r.inTube && World.underwater(s.x, podY + 1.05, s.z) != null) 1.0 else 0.0   // (2.2.0: the tube is dry inside)
-        underwaterK += (wet - underwaterK) * min(1.0, raw * 6.0)
-        val k = (r.speed / raceTop(s.difficulty)).coerceIn(0.0, 1.4)
-        val hum = (sin(t * (19 + 14 * k)) * .006 + sin(t * (31 + 20 * k)) * .004) * (.3 + k) * 0.5
-        val bump = if (s.impact > 0) sin((1 - s.impact / IMPACT_DURATION) * PI) * s.impactSide else 0.0
+        val s = sim; val r = s.race; val t = s.elapsed; val c = camera
         val running = s.phase == Phase.RUNNING
-        val steering = steeringNow
-        lean += ((if (running) steering else 0.0) - lean) * min(1.0, raw * (if (running) 15.0 else 2.0))   // (1.6.0: as quick as the runner's, it was 5)
+        lean += ((if (running) steeringNow else 0.0) - lean) * min(1.0, raw * (if (running) 15.0 else 2.0))
         val canLook = s.phase == Phase.MENU || s.phase == Phase.FALLEN || s.pause != PauseState.NONE
-        menuLook += ((if (canLook) steering * .5 else 0.0) - menuLook) * min(1.0, raw * (if (canLook) 1.4 else 6.0))
-        val vh = s.heading + menuLook
-        // The chase camera (1.2.0): behind the pod and above it, so the player's own orb and the others are in view. It keeps out of the trunks
-        // and under the crowns: the height is capped by the underside of every crown it is under (blended in over CROWN_FADE m, so nothing jumps;
-        // coming down is at once, going up eases), and never below the ground.
-        val view = settings.cameraView
-        r.exitRoll *= kotlin.math.exp(-1.8 * raw)
-        val side = -kotlin.math.sin(r.exitRoll)
-        c.upX = kotlin.math.cos(s.heading) * side; c.upY = kotlin.math.cos(r.exitRoll); c.upZ = -kotlin.math.sin(s.heading) * side
-        val held = r.tubeLake
-        val pipe = if (r.tubeOn && held != null) held to r.tubeU else null
-        if (pipe != null) { tubeCamera(c, s, r, pipe.first, r.tubeU, raw, hum, lean); return }
-        val up = if (r.inTube) min(view.up, CHASE_UP_TUBE) else view.up
-        val arm = chaseReach(s, vh, up)
-        // the arm comes in at once (the eye is never in a trunk or rock) and goes out again over about half a second
-        if (!boomSet || arm < chaseBoom) { chaseBoom = arm; boomSet = true } else chaseBoom += (arm - chaseBoom) * min(1.0, raw * 2.5)
-        c.ex = s.x + sin(vh) * chaseBoom; c.ez = s.z + cos(vh) * chaseBoom
-        // The eye is never in rock or beyond a wall (1.9.4): if the arm still ends inside one (the sweep looks at points every CHASE_STEP, the view may
-        // swing as the pod slides along the wall), it is shortened until the eye is free. The pod itself is always at least its radius from a wall.
-        var guard = 0
-        while (chaseBoom > 0.0 && guard++ < 8 && World.pushOut(c.ex, c.ez, podY, CAM_CLEAR, r.inTube) != null) {
-            chaseBoom = if (chaseBoom < 0.1) 0.0 else chaseBoom * 0.5
-            c.ex = s.x + sin(vh) * chaseBoom; c.ez = s.z + cos(vh) * chaseBoom
-        }
-        if (chaseBoom <= CHASE_MIN_BACK + 1e-6) eyeOutOfBoomTrees(c)
-        var cap = podY + up
-        for (tree in s.trees) {
-            val dx = c.ex - tree.x; val dz = c.ez - tree.z
-            val reach = CROWN_REACH * tree.scale
-            val d2 = dx * dx + dz * dz
-            if (d2 > (reach + CROWN_FADE) * (reach + CROWN_FADE)) continue
-            val under = groundHeight(tree.x, tree.z) + CROWN_UNDER * tree.scale - CROWN_MARGIN
-            val w = ((reach + CROWN_FADE - sqrt(d2)) / CROWN_FADE).coerceIn(0.0, 1.0)
-            val limit = cap + (under - cap) * w
-            if (limit < cap) cap = limit
-        }
-        val floorY = World.surface(c.ex, c.ez, r.inTube, podY) + CHASE_GROUND
-        val goal = max(cap, max(podY + CHASE_MIN_UP, floorY))
-        if (!chaseSet || goal < chaseY) { chaseY = goal; chaseSet = true } else chaseY += (goal - chaseY) * min(1.0, raw * 3.0)
-        c.ey = max(chaseY, floorY) + hum + land
-        // never inside a cave's wall: the camera comes in towards the orb until it is free
-        for (k in 0 until 8) {
-            val (cs, cl) = com.weaveracer.game.sim.Cave.local(c.ex, c.ez) ?: break
-            val g = com.weaveracer.game.sim.groundHeight(c.ex, c.ez)
-            if (!com.weaveracer.game.sim.Cave.hill.blocked(cs, cl, podY - g, 0.5, 0.4)) break
-            c.ex += (s.x - c.ex) * 0.3; c.ez += (s.z - c.ez) * 0.3
-        }
-        com.weaveracer.game.sim.Cave.local(c.ex, c.ez)?.let { (cs, cl) ->   // under the rock the camera stays below the roof
-            val g = com.weaveracer.game.sim.groundHeight(c.ex, c.ez)
-            c.ey = min(c.ey, g + com.weaveracer.game.sim.Cave.hill.headLimit(cs, cl, podY - g, 0.5))
-        }
-        // already low before the mouth (the roof halfway to the orb counts too), and it rises back gently
-        var drop = 0.0
-        com.weaveracer.game.sim.Cave.local((c.ex + s.x) / 2, (c.ez + s.z) / 2)?.let { (cs, cl) ->
-            val g = com.weaveracer.game.sim.groundHeight((c.ex + s.x) / 2, (c.ez + s.z) / 2)
-            drop = max(0.0, c.ey - (g + com.weaveracer.game.sim.Cave.hill.headLimit(cs, cl, podY - g, 0.5)))
-        }
-        caveDrop = max(drop, caveDrop * max(0.0, 1.0 - raw * 3.0))
-        c.ey -= caveDrop
-        c.ey = min(c.ey, com.weaveracer.game.sim.Bridges.ceiling(c.ex, c.ez, podY) + 0.7)   // under a bridge it stays below the arch
-        World.tubeEye(s.x, s.z, r.inTube, c.ex, c.ey, c.ez).let { (x, y, z) -> c.ex = x; c.ey = y; c.ez = z }
-        c.tx = s.x - sin(vh) * 18; c.tz = s.z - cos(vh) * 18
-        // the view tilts with the ground ahead (up a hill, down into a dip) and with the flight (nose up off a ramp, down to the landing)
-        val ahead = World.surface(c.tx, c.tz, r.inTube, podY) - World.surface(s.x, s.z, r.inTube, podY)
-        val pitchGoal = if (r.air > 0) (r.vy / max(8.0, r.speed)) * 18 * .55 else ahead * .6
-        lookPitch += (pitchGoal.coerceIn(-9.0, 9.0) - lookPitch) * min(1.0, raw * 4.0)
-        c.ty = podY + view.look + lookPitch   // (it looks down a little: the orb is in the lower middle of the picture, the way ahead above it)
-        c.rotX = bump * .09 + hum * 1.5
-        c.rotY = -lean * .06
-        c.rotZ = -lean * .065 + bump * .14   // (1.6.0: the runner's lean; it rolled twice as much in a drift)
-        lampX = s.x + fx * .6; lampY = podY + 1.25; lampZ = s.z + fz * .6   // (the lamp stays with the orb, not with the camera behind it)
+        menuLook += ((if (canLook) steeringNow * .5 else 0.0) - menuLook) * min(1.0, raw * (if (canLook) 1.4 else 6.0))
+        camTrees.clear(); for (tree in s.trees) if (abs(tree.x - s.x) < 14 && abs(tree.z - s.z) < 14) camTrees += tree
+        // (the game's clock stands still in a pause: so does the rig, only the look goes on)
+        rig.update(s, RaceTrack.world, settings.cameraView, if (s.pause == PauseState.PAUSED) 0.0 else raw, lean, if (abs(menuLook) < 1e-3) 0.0 else menuLook, raceTop(s.difficulty), t, camTrees)
+        c.ex = rig.eye.x; c.ey = rig.eye.y; c.ez = rig.eye.z; c.tx = rig.target.x; c.ty = rig.target.y; c.tz = rig.target.z
+        c.upX = rig.up.x; c.upY = rig.up.y; c.upZ = rig.up.z; c.fov = rig.fov
+        val bump = if (s.impact > 0) sin((1 - s.impact / IMPACT_DURATION) * PI) * s.impactSide else 0.0
+        c.rotX = abs(bump) * .035; c.rotY = 0.0; c.rotZ = rig.roll + bump * .05
+        val o = r.orb
+        lampX = s.x + o.nose.x * .8 + o.up.x * 1.4; lampY = r.y + ORB_R + o.nose.y * .8 + o.up.y * 1.4; lampZ = s.z + o.nose.z * .8 + o.up.z * 1.4
         lampK += (1.0 - lampK) * min(1.0, raw * 10)
         lampIntensity = LAMP_INTENSITY * lampK
     }
 
-    /**
-     * (2.2.0) The eye in a lake's glass tube, where the pod rolls round: behind the pod on the same circle, a little in from the glass, looking
-     * along the pipe, with its up towards the axis, so the picture turns with the pod going up the wall and over the roof.
-     */
-    private fun tubeCamera(c: CameraPose, s: Simulation, r: RaceState, k: Lake, u: Double, raw: Double, hum: Double, lean: Double) {
-        val dir = r.tubeDir
-        tubeCamTh += Tube.wrap(r.tubeTh - tubeCamTh) * min(1.0, raw * 14.0)
-        val th = tubeCamTh
-        val back = TUBE_CAM_BACK; val inward = TUBE_CAM_IN
-        // inward (towards the axis) at this angle: to the right of the way by -sin th (as the pilot's right is (-dz, dx) * dir), up by cos th
-        val mid = World.tubeFrame(k, u)[0]; val at = Tube.centre(k, u, th, dir)
-        val nxx = (mid[0] - at[0]) / TUBE_RIDE; val nzz = (mid[2] - at[1]) / TUBE_RIDE; val ny = (mid[1] - at[2]) / TUBE_RIDE
-        val e = Tube.centre(k, u - dir * back, th, dir)
-        c.ex = e[0] + nxx * inward; c.ez = e[1] + nzz * inward; c.ey = e[2] + ny * inward + hum
-        val a = Tube.centre(k, u + dir * 16.0, th, dir)
-        c.tx = a[0] + nxx * .8; c.tz = a[1] + nzz * .8; c.ty = a[2] + ny * .8
-        c.upX = nxx; c.upY = ny; c.upZ = nzz
-        c.rotX = hum * 1.5; c.rotY = -lean * .04; c.rotZ = -lean * .04
-        podY = r.y; podYSet = true; chaseBoom = back; boomSet = true; chaseY = c.ey; chaseSet = true; lookPitch = 0.0
-        lampX = s.x; lampY = r.y + Tube.LIFT; lampZ = s.z
-        lampK += (1.0 - lampK) * min(1.0, raw * 10)
-        lampIntensity = LAMP_INTENSITY * lampK
+    /** What is heard of the orbs: my own hum, and every rival's from where he is ([OrbEar]). */
+    private fun orbVoices(on: Boolean) {
+        val s = sim; val cues = arrayOfNulls<VoiceCue>(OrbVoices.VOICES)
+        if (on) {
+            val top = raceTop(s.difficulty); val me = s.race; val o = me.orb
+            cues[0] = OrbEar.own(myOrbColour, me.speed / top, me.turbo > 0)
+            // the listener's own axes: the nose, up, and to the right of both
+            val rx = o.nose.y * o.up.z - o.nose.z * o.up.y; val ry = o.nose.z * o.up.x - o.nose.x * o.up.z; val rz = o.nose.x * o.up.y - o.nose.y * o.up.x
+            for ((i, rv) in s.rivals.withIndex()) {
+                if (i + 1 >= cues.size || rv.out) continue
+                val q = rv.race; val dx = rv.x - s.x; val dy = q.y - me.y; val dz = rv.z - s.z; val d = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.01)
+                val closing = ((me.vx - q.vx) * dx + (me.vy - q.vy) * dy + (me.vz - q.vz) * dz) / d
+                cues[i + 1] = OrbEar.other(rv.spec.colour, dx * rx + dy * ry + dz * rz, dx * o.nose.x + dy * o.nose.y + dz * o.nose.z, dx * o.up.x + dy * o.up.y + dz * o.up.z, closing, q.speed / top, q.turbo > 0)
+            }
+        }
+        audio.setVoices(cues)
     }
 
     /** The Race mode's moments: the countdown's beeps, the go, a lap, a boost, the finish (and its record), the pod's sound. */
     private fun raceEvents() {
         val s = sim; val r = s.race
-        if (!s.mode.pod) { audio.setPod(0.0, false); return }
+        if (!s.mode.pod) { orbVoices(false); return }
         if (s.phase == Phase.AWAKENING || s.phase == Phase.MENU) { lastCount = -1; lastLapN = 0; lastTurbo = 0.0; raceDone = false }
         if (s.phase == Phase.RUNNING) {
             val count = if (r.countdown > 0) ceil(r.countdown).toInt() else 0
@@ -1125,13 +1006,14 @@ class GameEngine(
                 raceDone = true
                 audio.play(Sting.END); buzz(50, 40, 80, 40, 120)
                 val total = r.finishTime; val lap = r.bestLap
-                raceRecordTime = if (raceRecordTime < 0) total else minOf(raceRecordTime, total)
-                if (lap > 0) raceRecordLap = if (raceRecordLap < 0) lap else minOf(raceRecordLap, lap)
-                scope.launch { repo.recordRace((total * 1000).toInt(), (lap * 1000).toInt()) }
+                val id = RaceTrack.world.spec.id
+                recordTime[id] = minOf(recordTime[id] ?: 1e9, total)
+                if (lap > 0) recordLap[id] = minOf(recordLap[id] ?: 1e9, lap)
+                scope.launch { repo.recordRace(id, (total * 1000).toInt(), (lap * 1000).toInt()) }
             }
         }
         val on = settings.sound && (s.phase == Phase.AWAKENING || s.phase == Phase.RUNNING) && s.pause == PauseState.NONE
-        audio.setPod(r.speed / raceTop(s.difficulty), on)
+        orbVoices(on)
     }
 
     /**
@@ -1215,10 +1097,10 @@ class GameEngine(
                 RaceHud(
                     countdown = if (r.countdown <= 0) 0 else if (s.phase == Phase.AWAKENING) RACE_COUNTDOWN.toInt() else ceil(r.countdown).toInt(),
                     time = if (r.finished) r.finishTime else r.time,
-                    lap = min(RACE_LAPS, r.lap + 1), lastLap = r.lastLap, bestLap = r.bestLap,
+                    lap = min(RaceTrack.laps, r.lap + 1), laps = RaceTrack.laps, done = (if (r.finished) 100.0 else 100 * r.progress() / RaceTrack.total).toInt().coerceIn(0, 100), lastLap = r.lastLap, bestLap = r.bestLap,
                     kmh = (r.speed * 3.6).roundToInt(), turbo = r.turbo > 0,
                     finished = r.finished, finishTime = r.finishTime,
-                    recordTime = raceRecordTime, recordLap = raceRecordLap, crashes = r.crashes,
+                    recordTime = recordTime[RaceTrack.world.spec.id] ?: -1.0, recordLap = recordLap[RaceTrack.world.spec.id] ?: -1.0, crashes = r.crashes,
                     board = standings(s, net?.me?.name?.let { "$it (you)" } ?: "You", myOrbColour).also { b -> myPlace = b.firstOrNull { it.me }?.place ?: 1 },
                     place = myPlace, net = netRace, ride = s.mode == GameMode.RIDE,
                 )
@@ -1232,20 +1114,6 @@ class GameEngine(
         /** How far outside a trunk's collision footprint the eye stays during the fall after the final hit (m). */
         const val FALL_CLEAR = .45
         const val BODY_RADIUS = .16        // the runner's body radius used for trunk contact (see Simulation.kt)
-        // (1.9.2: the camera's distance and height are the setting's CameraView: Woodland 0 / 1.6, close 2.6 / 2.1, far 6.5 / 3.3)
-        const val CHASE_UP_TUBE = 3.2      // (lower in a glass tube under a lake; 2.1.0: the tube is twice as wide)
-        const val TUBE_CAM_BACK = 8.0      // (2.2.0) behind the pod in the rolling tube (m)
-        const val TUBE_CAM_IN = 2.6        // and this far in from its circle, towards the axis
-        const val CHASE_MIN_UP = 1.5       // never lower than this over the orb's ground, so the orb stays in view
-        const val CHASE_GROUND = 1.0       // nor lower than this over the ground under the camera itself
-        const val CHASE_MIN_BACK = 1.8     // the arm is never shorter than this (m): the orb stays in view, the eye never in it
-        const val CHASE_STEP = 0.4         // the arm's sweep looks every this many metres
-        const val CAM_CLEAR = 0.6          // the camera keeps this far from the bark of a trunk (m), more than the near plane and the sway
-        const val CAM_GROUND = 0.6         // and this far over the ground behind it
-        const val CROWN_UNDER = 6.0        // the underside of a crown over its tree's ground, at scale 1 (the lowest is the pine's, about 7.4 x scale; the oak's is higher)
-        const val CROWN_MARGIN = .6        // the camera stays this far under it (m)
-        const val CROWN_REACH = 4.6        // how far from the trunk a crown reaches at scale 1 (m)
-        const val CROWN_FADE = 3.0         // over this many metres the limit blends in
         const val EYE_TRUNK_CLEAR = .22    // the least distance of the eye from the bark: more than the near plane (0.1 m) and the stride's sway
     }
 }

@@ -100,6 +100,7 @@ import com.weaveracer.game.net.RaceRules
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
 import com.weaveracer.game.sim.*
+import com.weaveracer.game.world.CourseCatalog
 import com.weaveracer.game.update.UpdateController
 import com.weaveracer.game.update.UpdateState
 import com.weaveracer.game.update.describeUpdateEvent
@@ -253,7 +254,7 @@ fun ForestApp(engine: GameEngine, gameView: GameView, actions: Actions, updates:
             PanelHost(
                 panel, ui, actions, updates, fxDrag, { fxDrag = it },
                 onSettings = { settingsOpen = true }, onCloseSettings = { settingsOpen = false; multiOpen = false },
-                net = net, netUi = netUi, onMulti = { multiOpen = true },
+                net = net, netUi = netUi, onMulti = { multiOpen = true }, onCourse = engine::showCourse,
                 onResume = engine::resume, onExit = { settingsOpen = false; engine.exitToMenu() },
             )
             // The riddle in the bottom left corner: only while the menu is what the player sees (not in the settings, not in the gallery).
@@ -345,7 +346,7 @@ private val NoNet = kotlinx.coroutines.flow.MutableStateFlow(NetUi())
 private fun PanelHost(
     kind: PanelKind?, ui: UiState, a: Actions, updates: UpdateController, fxDrag: FxDrag?, onFxDrag: (FxDrag?) -> Unit,
     onSettings: () -> Unit, onCloseSettings: () -> Unit, onResume: () -> Unit, onExit: () -> Unit,
-    net: RaceNet?, netUi: NetUi, onMulti: () -> Unit,
+    net: RaceNet?, netUi: NetUi, onMulti: () -> Unit, onCourse: (Int) -> Unit,
 ) {
     val ease = CubicBezierEasing(.25f, .1f, .25f, 1f)
     val arrive = remember { Animatable(0f) }
@@ -379,7 +380,7 @@ private fun PanelHost(
                 val blurRadius by transition.animateDp(label = "blur", transitionSpec = { tween(320) }) { if (it == EnterExitState.Visible) 0.dp else 14.dp }
                 Box(Modifier.blur(blurRadius, BlurredEdgeTreatment.Unbounded)) {
                     when (k) {
-                        PanelKind.MENU -> MenuContent(ui, a, updates, onSettings, onMulti = if (net != null) onMulti else null)
+                        PanelKind.MENU -> MenuContent(ui, a, updates, onSettings, onMulti = if (net != null) onMulti else null, onCourse = onCourse)
                         PanelKind.MULTI -> if (net != null) MultiContent(netUi, net, ui.settings.difficulty, ui.settings.mode == GameMode.RIDE, onCloseSettings)
                         PanelKind.PAUSE -> PauseContent(onResume, onSettings, onExit)
                         PanelKind.SETTINGS -> SettingsContent(ui, a, onCloseSettings, onFxDrag)
@@ -683,7 +684,7 @@ private fun DrawScope.frameGlow(c: Color, d: Float) {
 }
 
 @Composable
-private fun MenuContent(ui: UiState, a: Actions, updates: UpdateController, onSettings: () -> Unit, onMulti: (() -> Unit)?) {
+private fun MenuContent(ui: UiState, a: Actions, updates: UpdateController, onSettings: () -> Unit, onMulti: (() -> Unit)?, onCourse: (Int) -> Unit) {
     val s = ui.settings
     // (2.7.2) no free ride for now: the menu is the race's alone, in two columns so it all fits the landscape screen with no scrolling
     Column(Modifier.widthIn(max = 640.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -702,19 +703,19 @@ private fun MenuContent(ui: UiState, a: Actions, updates: UpdateController, onSe
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TimeScore("Last", last, Modifier.weight(1f))
                         TimeScore("Record", rh.recordTime, Modifier.weight(1f))
-                        TimeScore("Best lap", rh.recordLap, Modifier.weight(1f))
+                        if (rh.laps > 1) TimeScore("Best lap", rh.recordLap, Modifier.weight(1f))
                     }
                 }
                 UpdateBanner(updates)
                 Spacer(Modifier.height(8.dp))
                 Seg(listOf(Difficulty.EASY to "Easy", Difficulty.NORMAL to "Normal", Difficulty.HARD to "Hard"), s.difficulty, a.setDifficulty, fill = true, widthFraction = 1f)
                 Text(
-                    "$RACE_LAPS laps against three computer pods. Tap anywhere else to start. Hit the yellow pads.",
+                    "Swipe to choose a course. Three computer orbs race against you. Tap anywhere else to start.",
                     color = Muted, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp),
                 )
                 if (onMulti != null) Pill("Multiplayer  ›", on = true, onClick = onMulti)
             }
-            CourseCarousel(Modifier.weight(1.15f))   // (2.7.0) the courses as cards: the one on show is raced
+            CourseCarousel(Modifier.weight(1.15f), onCourse)   // the courses as cards: the one on show is raced
         }
     }
 }
@@ -824,7 +825,8 @@ private fun MultiContent(n: NetUi, net: RaceNet, difficulty: Difficulty, ride: B
                 Pill("Cancel", on = false) { net.cancel() }
             }
             else -> Pill("${if (ride) "Ride together" else "Challenge"}${if (picked.isNotEmpty()) " (${picked.size})" else ""}  ·  ${difficulty.name.lowercase().replaceFirstChar { it.uppercase() }}", on = true, enabled = picked.isNotEmpty()) {
-                net.challenge(n.friends.filter { it.code in picked }.map { it.code }, RaceRules(RACE_LAPS, difficulty.ordinal, if (ride) 0 else 1, Courses.pickNext(RaceTrack.index)))
+                val track = CourseCatalog.norm(CoursePick.index)   // (the course on the card)
+                net.challenge(n.friends.filter { it.code in picked }.map { it.code }, RaceRules(CourseCatalog.specs[track].laps, difficulty.ordinal, if (ride) 0 else 1, track))
             }
         }
         (hint ?: n.message)?.let { Text(it, color = Color(0xFFEAFF40), fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp)) }
@@ -853,7 +855,7 @@ private fun InviteCard(n: NetUi, net: RaceNet) {
             horizontalAlignment = Alignment.CenterHorizontally) {
             val diff = listOf("Easy", "Normal", "Hard").getOrElse(v.rules.difficulty) { "" }
             Text(if (v.rules.course == 0) "${v.fromName} wants to ride with you" else "${v.fromName} challenges you", color = TextC, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            Text(if (v.rules.course == 0) "a free ride together · $diff" else "${v.rules.laps} laps · $diff", color = Muted, fontSize = 12.sp)
+            Text(if (v.rules.course == 0) "a free ride together · $diff" else CourseCatalog.specs[CourseCatalog.norm(v.rules.track)].let { c -> "${c.name} · ${if (c.laps > 1) "${c.laps} laps" else "one long run"} · $diff" }, color = Muted, fontSize = 12.sp)
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Pill("Accept", on = true) { net.answer(true) }
@@ -1040,7 +1042,7 @@ private fun TimeScore(label: String, seconds: Double, modifier: Modifier) {
 }
 
 /**
- * The Race mode's HUD: the lap and the race clock at the top, the last and best lap under it, the speed in big numbers at the bottom
+ * The Race mode's HUD: the lap (on a course of one long run: how much of it is done) and the race clock at the top, the last and best lap under it, the speed in big numbers at the bottom
  * (lemon while boosting), the countdown in the middle (3, 2, 1, GO) and the finish time once over the line.
  */
 @Composable
@@ -1052,10 +1054,10 @@ private fun RaceHudView(r: RaceHud) {
     Box(Modifier.fillMaxSize().safeDrawingPadding().padding(top = 4.dp, bottom = 10.dp)) {
         if (!r.ride) Column(Modifier.align(Alignment.TopCenter), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(verticalAlignment = Alignment.Bottom) {
-                Text("LAP ${r.lap}/${r.laps}", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(end = 8.dp, bottom = 4.dp), style = small)
+                Text(if (r.laps > 1) "LAP ${r.lap}/${r.laps}" else "${r.done} %", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(end = 8.dp, bottom = 4.dp), style = small)
                 Text(raceClock(r.time), color = TextC, fontSize = 26.sp, fontWeight = FontWeight.Light, letterSpacing = 1.04.sp, style = big)
             }
-            if (r.lastLap > 0) Text("last ${raceClock(r.lastLap)} · best ${raceClock(r.bestLap)}", color = Muted, fontSize = 11.sp, style = small)
+            if (r.lastLap > 0 && r.laps > 1) Text("last ${raceClock(r.lastLap)} · best ${raceClock(r.bestLap)}", color = Muted, fontSize = 11.sp, style = small)
         }
         // the place, and the others' order on the right (dot = their engine colour)
         if (r.board.size > 1 && !r.ride) Column(Modifier.align(Alignment.TopEnd).padding(end = 14.dp, top = 2.dp), horizontalAlignment = Alignment.End) {

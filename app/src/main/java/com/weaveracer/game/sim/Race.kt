@@ -1,64 +1,49 @@
 /*
  * Weave Racer - sim/Race.kt
- * The race: twin-engine hover pods on a closed course through the misty forest. The course is a smooth closed curve with a corridor cleared
- * of trees; a pod has thrust, a top speed, grip (it drifts in hard turns and loses speed doing it), boost pads; the player's pod crashes
- * into trunks (it bounces off and loses most of its speed, the race goes on). Up to seven rivals share the course: computer pods (AI, driven
- * here) and other players' pods (REMOTE, placed from the network, see RemoteTrack). Grid, countdown, laps, lap times, standings.
- * Pure Kotlin: no Android, tested on the JVM (RaceTest, RivalsTest).
+ * The race: glass orbs on a course of the shared world (package world), against computer orbs and other players' ones (REMOTE, placed from the network, see
+ * RemoteTrack). The engines' feel (thrust, brake, the pace it keeps by itself, the boost), the trunks, the orbs against each other, the computer
+ * pilots, the way back onto the course, laps or a run to a finish, the standings. How an orb moves over the ground is OrbMotion's business.
+ * Pure Kotlin: no Android, tested on the JVM (RaceTest, CourseWorldTest, RivalsTest).
  */
 package com.weaveracer.game.sim
 
+import com.weaveracer.game.world.CourseCatalog
+import com.weaveracer.game.world.CourseWorld
+import com.weaveracer.game.world.CourseWorlds
+import com.weaveracer.game.world.Line
+import com.weaveracer.game.world.PAD_HALF
+import com.weaveracer.game.world.PAD_LEN
+import com.weaveracer.game.world.V3
+import com.weaveracer.game.world.Way
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
-import kotlin.math.ceil
 import kotlin.math.cos
-import kotlin.math.exp
-import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
-import kotlin.math.sqrt
 
-const val RACE_LAPS = 3
 const val RACE_COUNTDOWN = 3.0      // (s) 3, 2, 1, go: the pod hums and waits
-const val RACE_HALF_WIDTH = 22.5    // (m) half the course's width (three times the first 7.5): the forest and the ramps stand on it too; the rock and the water do not (1.7.3: off the whole course), and the start stretch is kept open
-const val RACE_EDGE = RACE_HALF_WIDTH - 0.9   // (m) where the edge glow runs, off the middle line
-const val RACE_GLOW_ALPHA = 0.55    // (0..1) brightness of the edge glow's sprites (1.7.1: was .16, far too faint)
-const val RACE_GLOW_GAP = 2.4       // (m) between two sprites of the edge glow along the course (close enough to run into one strip)
-const val RACE_ACCEL = 11.0         // (m/s2) thrust at a standstill, once the pedal has been down a while; it falls off towards the top speed
-const val RACE_ACCEL_BASE = 4.0     // (m/s2) the thrust at the first touch of the pedal: gentle, like Woodland's pace...
-const val RACE_THRUST_RAMP = 2.5    // (s) ...growing to RACE_ACCEL while the pedal is held down (the acceleration is dynamic)
-const val RACE_BRAKE = 26.0         // (m/s2) the brake (the left side of the screen)
+const val RACE_ACCEL = 14.0         // (m/s2) thrust at a standstill, once the pedal has been down a while; it falls off towards the top speed
+const val RACE_ACCEL_BASE = 6.0     // (m/s2) the thrust at the first touch of the pedal: gentle...
+const val RACE_THRUST_RAMP = 1.8    // (s) ...growing to RACE_ACCEL while the pedal is held down (the acceleration is dynamic)
 // The computer pods' living line (1.4.0), after the Follow orb of Woodland (its constants, FOLLOW_*, are reused; these only scale them to a pod at 40 m/s on a wide course)
-const val AI_WISH_TO_HEADING = 0.30 // (s) the route's turning wish (rad/s, as the Follow orb's) becomes a bias on the heading it aims at (rad): wish x this
-const val AI_EPI_SCALE = 0.55       // the turn episodes (a turn off the line and back by as much) are this share of the Follow orb's size
-const val AI_SLEW_OPEN = 2.0        // (1/s) in the open the steering changes at most this fast (the Follow orb's turn acceleration, FOLLOW_TURN_ACCEL, in steering units): arcs start and end gently
-const val AI_SLEW_BLOCKED = 6.0     // ... and this fast when a trunk or rock is close ahead (a dodge may not be late)
-const val AI_EDGE_FROM = 11.0       // (m) from the middle line on, the winding fades out (full at 18 m): it never winds into the verge
-const val RACE_CRUISE_ACCEL = 6.0   // (m/s2) with no pedal the pod runs on by itself, up to the Woodland pace (see [raceCruise]) when it is below it: this is how fast it gets there from a standstill or after a brake. Above the pace it keeps whatever speed it has
-// (1.9.1: no coast: with no pedal the speed reached is KEPT. Only the brake takes it down, and only as far as the brake takes it; below the Woodland pace the pod runs on by itself again.)
-const val RACE_BRAKE_SOFT = 14.0    // (m/s2) the player's brake: gentle, the pod can be accelerated back at once...
+const val AI_WISH_TO_HEADING = 0.22 // (s) the route's turning wish (rad/s, as the Follow orb's) becomes a bias on the heading it aims at (rad): wish x this
+const val AI_EPI_SCALE = 0.40       // the turn episodes (a turn off the line and back by as much) are this share of the Follow orb's size
+const val AI_SLEW_OPEN = 2.6        // (1/s) in the open the steering changes at most this fast (in steering units): arcs start and end gently
+const val AI_SLEW_BLOCKED = 7.0     // ... and this fast when a trunk is close ahead (a dodge may not be late)
+const val RACE_CRUISE_ACCEL = 8.0   // (m/s2) with no pedal the pod runs on by itself, up to the Woodland pace (see [raceCruise]) when it is below it. Above the pace the speed reached is KEPT: only the brake takes it down (and a climb)
+const val RACE_BRAKE_SOFT = 16.0    // (m/s2) the player's brake: gentle, the pod can be accelerated back at once...
 const val RACE_BRAKE_FLOOR = 0.5    // ...and it never brakes under this share of the Woodland pace (it does not stop)
-const val RACE_TURN = FREEROAM_TURN // (rad/s) how fast the pod turns at full steering: the runner's own (1.6.0; it was 1.35 with a drift on top)
-const val RACE_AIR_TURN = 1.0       // the share of it in the air (1.9.6: all of it, a jump is steered like the ground; it was 0.8, and 0.45 before)
-const val RACE_GRIP = 2.6           // (1/s) (old: the air's grip, see RACE_AIR_GRIP)
-const val RACE_AIR_GRIP = 7.0       // (1/s) 1.9.6: in the AIR the way the pod goes swings round to where it points at this rate, with its speed kept (it was RACE_GRIP * 0.1: a jump flew straight on whatever the steering did)
-const val RACE_AIR_THRUST = 0.7     // 1.9.6: the share of the thrust the engines still give in the air (it was 0.3)
-const val RACE_AIR_BRAKE = 0.6      // ... and of the brake (it was 0.2)
-const val POD_RADIUS = 0.9          // (m) the pod is one sphere for trunks and rock: the orb is drawn 0.85 m in radius (RIVAL_ORB_SIZE), plus its glass. Nothing sticks out of it (since 1.3.1 the old engines 4.2 m ahead are gone)
-const val POD_ROCK_MARGIN = 0.1     // (m) the rock and the glass keep the sphere's middle this much further than its radius
-const val TREE_GLIDE_TIME = 0.8     // (s) after a touch of a trunk the pod's way (its velocity) is allowed to differ from where it points, and swings back to it at TREE_GLIDE_GRIP, with the speed kept (1.9.1: the Woodland bounce: nothing is lost)
-const val TREE_GLIDE_GRIP = 8.0     // (1/s) how fast the way swings round to where the nose points during that glide (exp(-k t))
-const val WALL_GUIDE = 6.0          // (1/s) a wall (a trunk, a hill's flank, a canyon wall, the glass) guides the pod (1.7.0): while it touches one the nose swings along it at this rate, and nothing is thrown back
-const val TREE_FX_MIN = 2.5         // (m/s) from this closing speed on, a touch between pods glitches both orbs and kicks the lens (as a catch does in Woodland)
-const val TREE_GLITCH_MIN = 8.0     // (m/s) from this speed into a trunk on, the touch glitches the orb and kicks the lens (it was 2.5 for the trunks, then 4: every brush fired it)
-const val TREE_CRASH = 14.0         // (m/s) into a trunk: a hard hit that counts as a crash (camera kick only: it costs no speed)
-const val ROCK_KICK = 10.0          // (m/s) into rock or glass: the camera kicks and it counts as a crash (no speed is lost: the pod slides on)
+const val RACE_TURN = FREEROAM_TURN // (rad/s) how fast the pod turns at full steering: the runner's own
+const val POD_RADIUS = ORB_R        // (m) the pod is one sphere for the trunks and the rock
+const val WALL_GUIDE = 6.0          // (1/s) a wall (a trunk, rock, glass) guides the pod: while it touches one the nose swings along it at this rate
+const val TREE_FX_MIN = 2.5         // (m/s) from this closing speed on, a touch between pods glitches both orbs and kicks the lens
+const val TREE_GLITCH_MIN = 8.0     // (m/s) from this speed into a trunk on, the touch glitches the orb
+const val TREE_CRASH = 16.0         // (m/s) into a trunk: a hard hit that counts as a crash (a small kick of the camera, no speed lost to it)
+const val ROCK_KICK = 11.0          // (m/s) into rock or glass: the camera kicks and it counts as a crash
 const val RACE_CRASH_COOL = 0.45    // (s) a second crash cannot count sooner
-const val RACE_PAD_LEN = 12.0       // (m) a boost pad's length along the course
-const val RACE_PAD_HALF = 6.5       // (m) and half its width (the course is three times as wide)
 const val RACE_TURBO = 1.32         // the boost: top speed and thrust x this...
 const val RACE_TURBO_TIME = 2.4     // (s) ...for this long
 const val RACE_FINISH_COAST = 3.0   // (s) after the line the pod coasts, then the result
@@ -71,235 +56,101 @@ const val POD_LOSS_RAM = 0.06       // the share of its speed the pod that rams 
 const val POD_LOSS_HIT = 0.24       // ...and the pod that is rammed (a pod in between loses a share in between)
 const val POD_HURT_TIME = 1.2       // (s) the pod that was rammed hurts for this long (at the hardest hit): its top speed is down by...
 const val POD_HURT_TOP = 0.90       // ...this share
-const val POD_GRAVITY = 20.0        // (m/s2) a little more than the world's: a pod's flight off a ramp is short and lively
+/** Off the course: this far over the way's edge (m), or this deep under it, for this long (s), and the orb is set back onto it. */
+const val LOST_SIDE = 34.0
+const val LOST_DEEP = 13.0
+const val LOST_TIME = 2.2
+/** How far (m) from the first sample of a run its start line lies (the grid stands before it). */
+const val RUN_START = 46.0
 
 /**
- * The race camera (a setting, 1.9.2). [back] m behind the orb, [up] m over its ground, and the eye looks at [look] m over the ground ahead.
- * WOODLAND: the runner's own eye, in the orb (it is not drawn then). NEAR: the orb just ahead of the eye, from higher up. CHASE: the chase camera, higher than 1.2.0's (1.9.3).
- * The fog is pushed out by the camera's real distance plus a little more in every view (GameRenderer.racePush), so it is further than Woodland's in all.
+ * The race camera (a setting, 1.9.2): how far behind the orb it rides at rest [back] and how high over it [up] (m); at speed it falls back and the view opens
+ * (see CameraRig). WOODLAND: the eye in the orb (it is not drawn then). NEAR: the orb just ahead. CHASE: the wide view.
  */
-enum class CameraView(val back: Double, val up: Double, val look: Double) {
-    WOODLAND(0.0, 1.6, 1.6), NEAR(3.2, 3.8, 0.0), CHASE(6.5, 5.5, 1.0)   // (1.9.3: Close and Far sit higher, so the view reaches over the orb and what is before it; the eye looks down more to keep the orb in the picture)
-}
+enum class CameraView(val back: Double, val up: Double) { WOODLAND(0.0, 0.75), NEAR(3.6, 1.9), CHASE(6.9, 3.7) }
 
-/** The pod's top speed by difficulty (m/s): ~122, ~137 and ~151 km/h, at a metre over the forest floor between the trunks. */
+/** The pod's top speed by difficulty (m/s): ~122, ~137 and ~151 km/h. Down a mountain it goes over it. */
 fun raceTop(d: Difficulty) = when (d) { Difficulty.EASY -> 37.4; Difficulty.NORMAL -> 41.8; Difficulty.HARD -> 46.2 }   // 1.9.1: 10 % over the old 34 / 38 / 42
 
-/**
- * The course in play (1.8.0: one of [Courses], chosen at random for each game, see [select]): its middle line sampled evenly (1600 samples,
- * about a metre apart), what stands on it ([course]) and the boost pads. Positions along it are kept as arc length (m from the start
- * line); [nearest] finds the nearest sample, near a hint first (the pod's last one), else by a coarse grid. The arrays are filled in place
- * when a course is selected: everything else reads them as they are now.
- */
+/** The course in play. Everything on the game's side (physics, camera, renderer, sound) reads the one built world here. */
 object RaceTrack {
-    private const val N = Courses.SAMPLES
-    const val GRID = 24.0
-    val xs = DoubleArray(N); val zs = DoubleArray(N); val along = DoubleArray(N + 1)
-    /** The unit direction of travel at each sample. */
-    val dxs = DoubleArray(N); val dzs = DoubleArray(N)
-    /** How far from the line the edge glow runs at each sample (m; narrower in a tunnel, a canyon, a tube). */
-    val edge = DoubleArray(N)
-    var length = 1.0
-        private set
-    /** The boost pads: their middles, as arc lengths along the course. */
-    var pads = DoubleArray(0)
-        private set
-    /** The course in play: its elements, and its number among [Courses.specs]. */
-    var course: Course = Courses.build(0)
-        private set
-    var index = 0
-        private set
-    /** The name of the course in play. */
-    val name: String get() = course.name
-    /** Counts the courses selected (renderers rebuild what they hold of the old one when it changes). */
+    @Volatile private var w: CourseWorld? = null
+    /** The built world of the course in play (the first course's, until one is chosen). */
+    val world: CourseWorld get() = w ?: synchronized(this) { w ?: CourseWorlds.get(0).also { w = it } }
+    val index get() = world.index
+    val name: String get() = world.spec.name
+    val line: Line get() = world.main
+    val length get() = line.length
+    val size get() = line.n
+    val laps get() = world.spec.laps
+    val closed get() = world.spec.closed
+    /** Counts the courses selected (the renderer uploads the new world when it changes). */
     @Volatile var epoch = 0
         private set
-    private val grid = HashMap<Long, IntArray>()
-    private var startSamples = IntArray(0)
-
-    init { select(0) }
-
-    /** Plays course [i] (0 until [Courses.count]): the samples, the grid, the pads and the world's cells are all made over. */
-    @Synchronized fun select(i: Int) {
-        val k = i.coerceIn(0, Courses.count - 1)
-        if (k == index && epoch > 0) return   // (already the one in play: nothing to make over)
-        val c = Courses.build(k)
-        course = c; index = k
-        for (j in 0 until N) { xs[j] = c.xs[j]; zs[j] = c.zs[j]; dxs[j] = c.dxs[j]; dzs[j] = c.dzs[j]; edge[j] = c.edge[j] }
-        var acc = 0.0
-        for (j in 0 until N) {
-            along[j] = acc
-            val nx = (j + 1) % N
-            acc += hypot(xs[nx] - xs[j], zs[nx] - zs[j])
-        }
-        along[N] = acc
-        length = acc
-        pads = c.pads
-        val cells = HashMap<Long, MutableList<Int>>()
-        for (j in 0 until N) {
-            val gx = floor(xs[j] / GRID).toInt(); val gz = floor(zs[j] / GRID).toInt()
-            cells.getOrPut(key(gx, gz)) { ArrayList() }.add(j)
-        }
-        grid.clear()
-        for ((key, v) in cells) grid[key] = v.toIntArray()
-        val a0 = indexAt(length - 90.0); val b0 = indexAt(60.0)
-        val cnt = ((b0 - a0) % N + N) % N
-        startSamples = IntArray(cnt + 1) { (a0 + it) % N }
-        World.courseChanged()
-        epoch++
-    }
-
-    private fun key(gx: Int, gz: Int) = (gx.toLong() shl 32) xor (gz.toLong() and 0xffffffffL)
-    val size get() = N
-
-    /** Whether (x, z) is within [reach] m of the start stretch: the world keeps its features, and the forest its trees, off it. */
-    fun nearStart(x: Double, z: Double, reach: Double): Boolean {
-        if (hypot(x - xs[0], z - zs[0]) > reach + 150.0) return false
-        val r2 = reach * reach
-        for (i in startSamples) { val dx = xs[i] - x; val dz = zs[i] - z; if (dx * dx + dz * dz < r2) return true }
-        return false
-    }
-
-    /**
-     * Whether (x, z) is within [reach] m of the course's middle line ANYWHERE along it (1.7.3; [nearStart] is only the start stretch): the
-     * world keeps its rock and water (ridges, canyons, lakes) off the whole course, so nothing it leads into stops the pod.
-     */
-    fun nearCourse(x: Double, z: Double, reach: Double): Boolean {
-        val gx = floor(x / GRID).toInt(); val gz = floor(z / GRID).toInt()
-        val n = ceil(reach / GRID).toInt()
-        val r2 = reach * reach
-        for (i in -n..n) for (j in -n..n) {
-            val list = grid[key(gx + i, gz + j)] ?: continue
-            for (k in list) { val dx = xs[k] - x; val dz = zs[k] - z; if (dx * dx + dz * dz < r2) return true }
-        }
-        return false
-    }
-
-    /** The heading (the game's convention: 0 looks down -z, it grows turning left) of the way along the course at sample [i]. */
-    fun headingAt(i: Int) = atan2(-dxs[i], -dzs[i])
-
-    /** The nearest sample to (x, z), searched from [hint] (+-60 samples) when it is given, else over the grid round the point. */
-    fun nearest(x: Double, z: Double, hint: Int = -1): Int {
-        var best = -1; var bd = Double.MAX_VALUE
-        if (hint >= 0) {
-            for (k in -60..60) {
-                val i = ((hint + k) % N + N) % N
-                val d = (xs[i] - x) * (xs[i] - x) + (zs[i] - z) * (zs[i] - z)
-                if (d < bd) { bd = d; best = i }
-            }
-            if (bd < 40.0 * 40.0) return best
-        }
-        val gx = floor(x / GRID).toInt(); val gz = floor(z / GRID).toInt()
-        for (r in 0..40) {
-            for (i in -r..r) for (j in -r..r) {
-                if (max(abs(i), abs(j)) != r) continue
-                val list = grid[key(gx + i, gz + j)] ?: continue
-                for (n in list) {
-                    val d = (xs[n] - x) * (xs[n] - x) + (zs[n] - z) * (zs[n] - z)
-                    if (d < bd) { bd = d; best = n }
-                }
-            }
-            if (best >= 0 && sqrt(bd) < (r - 1) * GRID) break
-        }
-        return if (best >= 0) best else 0
-    }
-
-    /** How far (x, z) is from the course's middle line (m), for anything within [reach] of it; farther points give [reach] or more. */
-    fun distance(x: Double, z: Double, reach: Double = 30.0): Double {
-        val gx = floor(x / GRID).toInt(); val gz = floor(z / GRID).toInt()
-        val r = (reach / GRID).toInt() + 1
-        var bd = Double.MAX_VALUE
-        for (i in -r..r) for (j in -r..r) {
-            val list = grid[key(gx + i, gz + j)] ?: continue
-            for (n in list) {
-                val d = (xs[n] - x) * (xs[n] - x) + (zs[n] - z) * (zs[n] - z)
-                if (d < bd) bd = d
-            }
-        }
-        return if (bd == Double.MAX_VALUE) reach + 1 else sqrt(bd)
-    }
-
-    /** Signed sideways offset of (x, z) from the middle line at sample [i]: > 0 to the right of the way of travel. */
-    fun lateral(x: Double, z: Double, i: Int): Double {
-        // right of the direction (dx, dz) is (-dz, dx) in this world (x right, z towards the viewer at heading 0)
-        return (x - xs[i]) * -dzs[i] + (z - zs[i]) * dxs[i]
-    }
-
-    /** The sample at arc length [s] (m, wrapped round the course). */
-    fun indexAt(s: Double): Int {
-        val w = ((s % length) + length) % length
-        var lo = 0; var hi = N - 1
-        while (lo < hi) { val m = (lo + hi + 1) / 2; if (along[m] <= w) lo = m else hi = m - 1 }
-        return lo
-    }
-
-    /** The tightest radius of the middle line (m), over a few samples (the course's hardest corner). */
-    fun tightestRadius(): Double {
-        var least = Double.MAX_VALUE
-        val step = 6
-        for (i in 0 until N) {
-            val a = (i + N - step) % N; val b = (i + step) % N
-            val h1 = atan2(dxs[a], dzs[a]); val h2 = atan2(dxs[b], dzs[b])
-            var d = h2 - h1; while (d > PI) d -= 2 * PI; while (d < -PI) d += 2 * PI
-            val arc = along[(i + step) % N].let { if ((i + step) >= N) it + length else it } - along[a].let { if (i - step < 0) it - length else it }
-            if (abs(d) > 1e-6) least = min(least, arc / abs(d))
-        }
-        return least
-    }
+    /** Plays course [i]: its world is built the first time. */
+    @Synchronized fun select(i: Int) { val k = CourseCatalog.norm(i); if (w?.index == k) return; w = CourseWorlds.get(k); epoch++ }
+    /** The start line and the finish line along the main line (m): the same place on a ring. */
+    val start get() = if (closed) 0.0 else RUN_START
+    val goal get() = world.goal
+    /** The whole way of a race (m). */
+    val total get() = if (closed) length * laps else goal - start
 }
+
+/** The course the player picked on the start card (ui/CourseCards): the engine races it. -1: not picked, the next in order. Set from the UI thread, read by the engine when a race starts. */
+object CoursePick { @Volatile var index = -1 }
 
 /** The state of one pod's race (the player's in [Simulation.race], a rival's in its own). */
 class RaceState {
-    var vx = 0.0; var vz = 0.0             // the pod's velocity (m/s): it can point elsewhere than the pod (a drift)
+    /** Its body: how it moves, which way is up, where on the course it is. */
+    val orb = OrbState()
+    var vx: Double get() = orb.v.x; set(a) { orb.v.x = a }
+    var vy: Double get() = orb.v.y; set(a) { orb.v.y = a }
+    var vz: Double get() = orb.v.z; set(a) { orb.v.z = a }
+    /** The height of its foot (its middle is [ORB_R] over it). */
+    var y: Double get() = orb.y; set(a) { orb.y = a }
+    val air: Double get() = orb.air
     var countdown = RACE_COUNTDOWN         // > 0 before the start (the player's; the rivals start with it)
     var time = 0.0                         // (s) since the start
     var lap = 0                            // laps done
     var lapStart = 0.0                     // time at the start of this lap
     var lastLap = -1.0; var bestLap = -1.0
     var finished = false; var finishTime = -1.0; var coast = 0.0
-    var index = 0                          // the nearest course sample (a search hint)
+    var arc = 0.0                          // how far along the main line it is (m)
+    var lastArc = 0.0                      // ...at the last look (to see it cross the line)
+    var index = 0                          // the same as a sample of the main line (what the network carries)
     var halfway = false                    // this lap has been past the far side (no lap counts from reversing over the line)
     var crossed = false                    // over the line once (from the grid)
     var turbo = 0.0                        // (s) left of a boost
     var lastPad = -1
     var crashes = 0; var crashCool = 0.0
     var lastCrash = -99.0                  // time of the last crash (for the camera, the sound, the haptics)
-    var glide = 0.0                         // (s) left of the glide after a touch of a trunk: the way may differ from the nose, the speed is kept (see podPhysics)
-    var steerNow = 0.0                     // the steering of the last substep (-1..1, + = right): a wall hit dead-on is slid along on that side
-    var slip = 0.0                         // the sideways speed right now (m/s): the drift's strength, for the sound and the camera
+    var steerNow = 0.0                     // the steering of the last step (-1..1, + = right)
     var onPad = false
     var driveT = 0.0                       // (s) the accelerator has been held down without a break (the thrust grows with it; a computer pod has it at full)
     var hurt = 0.0                         // (s) left of the hurt of a hit from another pod: the top speed is down meanwhile (see podBumps)
-    // the height (0.3.0): the pod's floor height, its vertical speed, the ground under it a substep ago (its rate launches it off a
-    // ramp's lip), how long it has been in the air, the moment and strength of its last landing, and whether it is in a lake's tube
-    var y = 0.0; var vy = 0.0; var groundPrev = 0.0; var air = 0.0
-    var landAt = -99.0; var landV = 0.0
-    var bounceAt = -99.0; var bounceK = 0.0   // the last roll back off a wall (the lens effect reads it)
-    var inTube = false
-    /** (2.2.0) Rolling in a lake's glass tube (see [Tube]): whether it is, the angle round the pipe (0 floor, pi roof, + to the right), the nose's angle off the way, the speed, the way (+1 with the course). */
-    var stuckX = 0.0; var stuckZ = 0.0; var stuckAt = 0.0; var slowX = 0.0; var slowZ = 0.0; var slowAt = 0.0; var exitRoll = 0.0; var tubeU = 0.0; var tubeLake: Lake? = null; var tubeOn = false; var tubeTh = 0.0; var tubeAl = 0.0; var tubeV = 0.0; var tubeDir = 1.0
-    /** (s) left of the splash of a waterfall it went through (the screen blurs with it). */
+    var landAt = -99.0; var landV = 0.0    // the moment and strength of its last landing
+    var bounceAt = -99.0; var bounceK = 0.0   // the last hard touch of rock (the lens effect reads it)
+    /** (s) left of the splash of a waterfall or of water it went through (the screen blurs with it). */
     var splash = 0.0
+    // the way back onto the course: the last good place, and how long it has been off it or stuck
+    var goodLine = 0; var goodAt = 0; var lostT = 0.0; var stuckX = 0.0; var stuckZ = 0.0; var stuckY = 0.0; var stuckT = 0.0
+    /** Counts the times it was set back (the camera cuts there instead of flying over). */
+    var resets = 0
 
-    val speed get() = hypot(vx, vz)
+    val speed get() = orb.speed
     fun reset() {
-        vx = 0.0; vz = 0.0; countdown = RACE_COUNTDOWN; time = 0.0; lap = 0; lapStart = 0.0; lastLap = -1.0; bestLap = -1.0
-        finished = false; finishTime = -1.0; coast = 0.0; index = 0; halfway = false; crossed = false; turbo = 0.0; lastPad = -1
-        crashes = 0; crashCool = 0.0; lastCrash = -99.0; slip = 0.0; onPad = false; hurt = 0.0; driveT = 0.0; glide = 0.0
-        y = 0.0; vy = 0.0; groundPrev = 0.0; air = 0.0; landAt = -99.0; landV = 0.0; inTube = false; splash = 0.0
-        tubeOn = false; tubeTh = 0.0; tubeAl = 0.0; tubeV = 0.0; tubeDir = 1.0
+        orb.v.set(0.0, 0.0, 0.0); orb.up.set(0.0, 1.0, 0.0); orb.air = 0.0; orb.on = null; orb.placed = false; orb.hit = 0.0; orb.landed = 0.0
+        countdown = RACE_COUNTDOWN; time = 0.0; lap = 0; lapStart = 0.0; lastLap = -1.0; bestLap = -1.0
+        finished = false; finishTime = -1.0; coast = 0.0; arc = 0.0; index = 0; halfway = false; crossed = false; turbo = 0.0; lastPad = -1
+        crashes = 0; crashCool = 0.0; lastCrash = -99.0; onPad = false; hurt = 0.0; driveT = 0.0; steerNow = 0.0
+        landAt = -99.0; landV = 0.0; bounceAt = -99.0; bounceK = 0.0; splash = 0.0; lostT = 0.0; stuckT = 0.0; goodLine = 0; goodAt = 0; resets++
     }
 
-    /** On the ground at (x, z): the height and the ground's memory set there (at a placement, nothing launches or drops it). */
-    fun settle(x: Double, z: Double) { inTube = false; tubeOn = false; y = World.surface(x, z, false); groundPrev = y; vy = 0.0; air = 0.0 }
-
-    /**
-     * How far round the race this pod is (m from the start line, laps included): before its first time over the line (on the grid) it is
-     * the little way still to go to it, negative. Two pods compare by this; a finished pod by its finish time.
-     */
+    /** How far round the race this pod is (m from the start line, laps included; negative on the grid). Two pods compare by this; a finished pod by its finish time. */
     fun progress(): Double {
-        val at = RaceTrack.along[index]
-        return if (!crossed) (if (at > RaceTrack.length / 2) at - RaceTrack.length else at) else lap * RaceTrack.length + at
+        val t = RaceTrack
+        if (!t.closed) return arc - t.start
+        return if (!crossed) (if (arc > t.length / 2) arc - t.length else arc) else lap * t.length + arc
     }
 }
 
@@ -427,11 +278,11 @@ class AiLife(private val seed: Int) {
     var free = 60.0
 }
 
-/** A rival pod. A computer one is driven by [stepRace] (it follows its own line, no trunks); a remote one is placed by [applyRemote]. */
+/** A rival pod. A computer one is driven by [stepRace]; a remote one is placed by [applyRemote]. */
 class Rival(val spec: RivalSpec) : PodBody {
     override var x = 0.0; override var z = 0.0; override var heading = 0.0
     override val race = RaceState().also { it.driveT = 99.0 }   // (a computer pod always has its full thrust)
-    /** Its line across the course (m right of the middle), drifting slowly: the computer pods do not all drive in single file. */
+    /** Its line across the way (-1..1 of its half width), drifting slowly: the computer pods do not all drive in single file. */
     var lane = 0.0
     /** A remote pod: its last known turbo, and when the network last heard of it (s of race time; < 0 never). */
     var turboOn = false
@@ -451,43 +302,44 @@ class Rival(val spec: RivalSpec) : PodBody {
     val name get() = spec.name
 }
 
-/** The grid: slot 0 and 1 side by side 12 m behind the line, 2 and 3 a row further back (12 m), and so on; left, right, left, right. */
-fun gridSpot(slot: Int): Triple<Double, Double, Double> {
-    val back = 12.0 + (slot / 2) * 12.0
-    val lat = if (slot % 2 == 0) -2.8 else 2.8
-    val i = RaceTrack.indexAt(RaceTrack.length - back)
-    val rx = -RaceTrack.dzs[i]; val rz = RaceTrack.dxs[i]
-    return Triple(RaceTrack.xs[i] + rx * lat, RaceTrack.zs[i] + rz * lat, RaceTrack.headingAt(i))
+private val work = MotionWork()
+private val drive = OrbMotion.Drive()
+private val tmpA = V3(); private val tmpB = V3()
+
+/** Puts a pod on the course at sample [i] of line [li], [side] m right of it, pointing along it at [speed] m/s. */
+fun putOnLine(b: PodBody, li: Int, i: Int, side: Double, speed: Double) {
+    val w = RaceTrack.world; val l = w.route.lines[li]; val o = b.race.orb
+    l.point(i, side, 0.0, tmpA)
+    o.up.set(l.ux[i], l.uy[i], l.uz[i]); o.nose.set(l.tx[i], l.ty[i], l.tz[i])
+    b.x = tmpA.x; b.z = tmpA.z
+    val on = if (l.way[i] == Way.GROUND || l.way[i] == Way.CAVE) max(tmpA.y, w.terrain.height(tmpA.x, tmpA.z)) else tmpA.y
+    o.y = on + 0.02 + l.kick(l.s[i], side)
+    o.v.set(o.nose).scale(speed); o.air = 0.0; o.on = null
+    o.spot.line = li; o.spot.i = i; o.spot.side = side; o.placed = true
+    b.heading = atan2(-o.nose.x, -o.nose.z)
+    val r = b.race
+    r.arc = l.main[i]; r.lastArc = r.arc; r.index = w.main.at(r.arc); r.goodLine = li; r.goodAt = i; r.lostT = 0.0; r.stuckT = 0.0; r.stuckX = b.x; r.stuckZ = b.z; r.stuckY = o.y
 }
 
-/** The free ride's start: side by side in pairs near the world's origin (open ground), pointing north (-z). */
-fun rideSpot(slot: Int): Triple<Double, Double, Double> = Triple(if (slot % 2 == 0) -3.0 else 3.0, (slot / 2) * 12.0, 0.0)
+/** The grid: slot 0 and 1 side by side 12 m behind the line, 2 and 3 a row further back (9 m), and so on; left, right, left, right. */
+fun gridPlace(b: PodBody, slot: Int) {
+    val t = RaceTrack; val back = 12.0 + (slot / 2) * 9.0
+    putOnLine(b, 0, t.line.at(if (t.closed) t.length - back else t.start - back), if (slot % 2 == 0) -2.8 else 2.8, 0.0)
+}
 
 /**
- * Puts the player's pod and the rivals ([Simulation.raceField]) on the grid (the course's, or the free ride's start), pointing the way
- * to go; the player at [Simulation.raceSlot]. The free ride has no countdown alone (with friends it has: they start together).
+ * Puts the player's pod and the rivals ([Simulation.raceField]) on the grid of the course, pointing the way to go; the player at [Simulation.raceSlot].
+ * The free ride (the same worlds, no laps and no rivals but friends) has no countdown alone.
  */
 fun placeOnGrid(s: Simulation) {
     val ride = s.mode == GameMode.RIDE
-    if (!ride) RaceTrack.select(s.trackId)   // (1.8.0: the course of this race: picked at random by the engine, or the host's)
-    World.useCourse(!ride)
-    val spot = { slot: Int -> if (ride) rideSpot(slot) else gridSpot(slot) }
-    val (x, z, h) = spot(s.raceSlot)
-    s.x = x; s.z = z; s.heading = h
+    RaceTrack.select(s.trackId)
+    Footing.course()
     s.race.reset()
-    s.race.index = RaceTrack.nearest(x, z)
-    s.race.settle(x, z)
+    gridPlace(s, s.raceSlot)
     if (ride && s.raceField.isEmpty()) s.race.countdown = 0.0
     s.rivals.clear()
-    for (spec in s.raceField) {
-        val r = Rival(spec)
-        val (rx, rz, rh) = spot(spec.slot)
-        r.x = rx; r.z = rz; r.heading = rh
-        r.race.index = RaceTrack.nearest(rx, rz)
-        r.race.settle(rx, rz)
-        r.lane = if (spec.slot % 2 == 0) -2.0 else 2.0
-        s.rivals += r
-    }
+    for (spec in s.raceField) { val r = Rival(spec); r.race.driveT = 99.0; gridPlace(r, spec.slot); s.rivals += r }
 }
 
 /** A field of [n] computer pods (1..7) behind the player (slot 0): a spread of skill round the difficulty, all different colours. */
@@ -502,16 +354,13 @@ fun aiField(n: Int, d: Difficulty, avoid: Int = -1): List<RivalSpec> {
     }
 }
 
-/** Whether a tree is kept in the Race mode: all of them, the course is forest too, except on the start stretch (the grid and the way to the line stay open). */
-fun raceKeeps(t: Tree) = !RaceTrack.nearStart(t.x, t.z, RACE_HALF_WIDTH + 2.0)
-
 /** The pace the player's pod runs at with no pedal: Woodland's own (the difficulty's start speed, rising with the distance to its top pace: [levelOf]). The accelerator comes on top of it. */
 fun raceCruise(s: Simulation): Double {
     val lv = levelOf(s.difficulty)
     return min(lv.maxSpeed, lv.startSpeed + s.distance / lv.accel)
 }
 
-/** One frame of the race ([dt] already scaled), substepped at 240 Hz: the pod is fast and the trunks are thin. The computer pods move too. */
+/** One frame of the race ([dt] already scaled). The computer pods move too. */
 fun stepRace(s: Simulation, steering: Double, dt: Double) {
     val r = s.race
     if (r.countdown > 0) {
@@ -519,61 +368,49 @@ fun stepRace(s: Simulation, steering: Double, dt: Double) {
         if (r.countdown > 0) return
         r.countdown = 0.0
     }
-    val count = max(1, kotlin.math.ceil(dt * 240).toInt())
+    val count = max(1, kotlin.math.ceil(dt / ORB_STEP - 1e-9).toInt())
     val sub = dt / count
     val top = raceTop(s.difficulty)
     tick(r, dt)
     val ride = s.mode == GameMode.RIDE
     // the pedals: the pod runs on by itself at the Woodland pace (raceCruise); the right side of the screen accelerates on top of that (the thrust grows while it is held), the left brakes gently
-    val drive = if (s.brake) -1.0 else if (s.throttle) 1.0 else 0.0
-    r.driveT = if (drive > 0.0) r.driveT + dt else 0.0
+    val pedal = if (s.brake) -1.0 else if (s.throttle) 1.0 else 0.0
+    r.driveT = if (pedal > 0.0) r.driveT + dt else 0.0
+    val cruise = raceCruise(s)
+    val steer = if (r.finished) lineSteer(s, 0.0, 26.0, 1.8) * 0.8 else steering
     for (n in 0 until count) {
-        val steer = if (r.finished) autoSteer(s) * 0.6 else steering
-        podPhysics(s, steer, sub, top, drive, raceCruise(s))
-        val hit = podWorld(s, sub, s.elapsed)
-        if (hit > ROCK_KICK && r.crashCool <= 0) crashed(s, 1)
+        engines(r, steer, top, pedal, cruise)
+        OrbMotion.step(s, r.orb, drive, sub, RaceTrack.world, work)
+        val o = r.orb
+        if (o.landed > 3.0) { r.landAt = s.elapsed; r.landV = o.landed }
+        if (o.splash) r.splash = 0.7
+        if (o.hit > 2.5) { r.bounceAt = s.elapsed; r.bounceK = (o.hit / 14.0).coerceIn(0.0, 1.0) }
+        if (o.hit > ROCK_KICK && r.crashCool <= 0) crashed(s, if (o.hitN.x * cos(s.heading) - o.hitN.z * sin(s.heading) >= 0) 1 else -1)
         s.distance += r.speed * sub
         podCrash(s, sub)
         podBumps(s)
     }
-    unstick(s, ride, raceCruise(s))
     for (rv in s.rivals) if (rv.caughtT >= 0.0) { rv.caughtT += dt; if (rv.caughtT >= FOLLOW_CATCH_FX) rv.caughtT = -1.0 }
     s.stride += r.speed * dt * 0.35   // (the hover's hum and sway run on this)
-    if (ride) { r.index = RaceTrack.nearest(s.x, s.z, r.index); return }   // (no course in the free ride: no laps, no pads)
+    throughFalls(s)
+    backOnCourse(s, dt, cruise)
+    if (ride) return   // (no laps, no pads)
     progress(s, s)
-    // the computer pods: their own line, their own pace (they keep clear of the trunks by their line, so they never crash)
     for (rv in s.rivals) {
         if (rv.spec.kind != RivalKind.AI) continue
         val rr = rv.race
         tick(rr, dt)
         val skill = rv.spec.skill
         val rtop = raceTop(s.difficulty) * (0.90 + 0.12 * skill) * rv.life.pace(rr.time)
-        // its line wanders across the course, a little different for each (the course is wide); and it weaves between the trunks and the rock on the way
         rv.lane = aiLane(rr.time, rv.spec.slot, skill)
-        if (rv.race.inTube) rv.lane = rv.lane.coerceIn(-TUBE_ROOM, TUBE_ROOM)   // (2.2.0: in the glass tube it keeps to the bottom of it)
-        if (Cave.active) {
-            val cs = RaceTrack.along[rr.index] - Cave.S0
-            if (cs > -90 && cs < Cave.LEN) rv.lane = Cave.hill.centre(cs.coerceAtLeast(0.0)) + rv.lane.coerceIn(-4.0, 4.0)
-        }
-        // the bridges: every third pilot takes the deck (lined up before its foot), the others pass clear of its abutments
-        val at = RaceTrack.along[rr.index]
-        Bridges.all.firstOrNull { !it.cross && at > it.s - it.len / 2 - 40.0 && at < it.s + it.len / 2 + 5.0 }?.let { br ->
-            val side = if (br.off < 0) -1.0 else 1.0
-            val clear = abs(br.off) - 15.0
-            if (rv.spec.slot % 3 == 0) rv.lane = br.off + br.bow(at - br.s)
-            else if (rv.spec.slot % 3 == 1) rv.lane = Routes.all.firstOrNull { it.level == RouteLevel.LOW && it.covers(at) }?.lane?.invoke(at) ?: (clear * side)
-            else if (rv.lane * side > clear) rv.lane = clear * side
-        }
-        val ahead = 22.0 + 10 * skill; val gain = 1.7 + 0.8 * skill
         aiGather(s, rv)
-        aiPlan(s, rv, ahead, gain, rv.lane, dt)
+        aiPlan(rv, skill, dt)
         for (n in 0 until count) {
-            val steer = if (rr.finished) autoSteer(rv, ahead = ahead, gain = gain, lane = rv.lane) * 0.6 else rv.aiSteer
-            podPhysics(rv, steer, sub, rtop, if (rr.finished) 1.0 else rv.aiDrive)
-            podWorld(rv, sub, s.elapsed)
+            engines(rr, rv.aiSteer, rtop, if (rr.finished) 0.0 else rv.aiDrive, 13.0)
+            OrbMotion.step(rv, rr.orb, drive, sub, RaceTrack.world, work)
             aiTrunks(rv, sub)
         }
-        unstick(rv, false, raceCruise(s))
+        backOnCourse(rv, dt, cruise)
         progress(rv, null)
     }
     rivalBumps(s)
@@ -586,215 +423,57 @@ private fun tick(r: RaceState, dt: Double) {
     r.crashCool = max(0.0, r.crashCool - dt)
     r.splash = max(0.0, r.splash - dt)
     r.hurt = max(0.0, r.hurt - dt)
-    r.glide = max(0.0, r.glide - dt)
 }
 
-/** One substep of a pod: steering, thrust towards [top] (x the boost), grip and drift, the move. After the finish it slows. */
-fun podPhysics(b: PodBody, steer: Double, sub: Double, top: Double, drive: Double = 1.0, cruise: Double = 0.0) {
-    val r = b.race
+/** What the pedals and the state of the race make of the engines for the next step (into [drive]). [pedal]: 1 the accelerator, 0 neither, -1 the brake. */
+private fun engines(r: RaceState, steer: Double, top: Double, pedal: Double, cruise: Double) {
     r.steerNow = steer
+    val d = drive
+    d.steer = steer; d.turn = RACE_TURN
     val turbo = if (r.turbo > 0) RACE_TURBO else 1.0
-    val grounded = r.air <= 0.0
-    // in the air it still turns (1.9.6: as on the ground) and the engines push a little less (there is nothing to push against)
-    val held = r.tubeLake
-    val pipe = if (r.tubeOn && held != null) held to r.tubeU else if (r.inTube) World.pipeAt(b.x, b.z) else null   // (2.2.0: in a lake's glass tube the pod rolls round it, see Tube)
-    if (pipe != null) { if (!r.tubeOn) Tube.begin(b, pipe.first); Tube.turn(r, steer, sub) }
-    else { r.tubeOn = false; b.heading -= steer * RACE_TURN * sub * (if (grounded) 1.0 else RACE_AIR_TURN) }
-    val fx = -sin(b.heading); val fz = -cos(b.heading)     // where the pod points
-    // the speed along and across where it points
-    var along = if (pipe != null) r.tubeV else r.vx * fx + r.vz * fz
-    var across = if (pipe != null) 0.0 else r.vx * fz - r.vz * fx
-    // thrust: strong from standstill, nothing at the top speed (the boost raises both); coasting after the finish it slows
-    val lim = top * turbo * (if (r.hurt > 0) POD_HURT_TOP else 1.0)
-    // After a touch of a trunk (the Woodland bounce, 1.9.1) the way the pod goes is the bark's, not its nose's: for a moment all of its speed is one number
-    // (the thrust, the brake and the cruise work on that), and at the end of the substep it is split again, the angle between the way and the nose
-    // shrinking at TREE_GLIDE_GRIP. So a trunk never takes speed: the pod is turned along the bark, not stopped by it.
-    val gliding = grounded && r.glide > 0.0 && !r.finished
-    val phi0 = if (gliding) atan2(across, along) else 0.0
-    if (gliding) { along = hypot(along, across); across = 0.0 }
-    // [drive] 1 = the accelerator (the thrust is gentle at first and grows while it is held), 0 = neither: no thrust and no drag, the speed is kept,
-    // -1..0 = the brake. A boost pad's thrust comes whatever the pedal does.
-    val u = (r.driveT / RACE_THRUST_RAMP).coerceIn(0.0, 1.0)
-    val thrust = if (r.turbo > 0) RACE_ACCEL else RACE_ACCEL_BASE + (RACE_ACCEL - RACE_ACCEL_BASE) * u * u * (3 - 2 * u)
-    val dr = if (r.turbo > 0 && drive >= 0.0) 1.0 else drive
-    if (r.finished) along -= along * 0.45 * sub
-    else if (dr < 0.0) {
-        // the brake: with a cruise pace (the player's pod) it is gentle and keeps the pod rolling, otherwise (rivals) it is the full brake
-        val floor = if (cruise > 0.0) cruise * RACE_BRAKE_FLOOR else 0.0
-        val dec = if (cruise > 0.0) RACE_BRAKE_SOFT else RACE_BRAKE
-        if (along > floor) along = max(floor, along + dr * dec * sub * (if (grounded) 1.0 else RACE_AIR_BRAKE))
+    d.top = top * turbo * (if (r.hurt > 0) POD_HURT_TOP else 1.0)
+    d.push = 0.0; d.brake = 0.0; d.brakeTo = 0.0; d.cruise = cruise; d.cruisePush = RACE_CRUISE_ACCEL
+    if (r.finished) { d.brake = 7.0; d.brakeTo = 7.0; d.cruise = 0.0; return }
+    if (pedal < 0 && r.turbo <= 0) { d.brake = RACE_BRAKE_SOFT; d.brakeTo = cruise * RACE_BRAKE_FLOOR; d.cruise = cruise * RACE_BRAKE_FLOOR; return }
+    if (pedal > 0 || r.turbo > 0) { val u = ease01(r.driveT / RACE_THRUST_RAMP); d.push = (if (r.turbo > 0) RACE_ACCEL * RACE_TURBO else RACE_ACCEL_BASE + (RACE_ACCEL - RACE_ACCEL_BASE) * u) }
+}
+
+/** Through a waterfall's sheet: the splash. */
+private fun throughFalls(s: Simulation) {
+    val r = s.race
+    for (f in RaceTrack.world.placed.falls) {
+        val dx = s.x - f.x; val dz = s.z - f.z
+        if (abs(dx * f.dx + dz * f.dz) < 1.6 && hypot(dx, dz) < f.half && r.y < f.y) r.splash = max(r.splash, 0.9)
     }
-    else if (along > lim) along -= (along - lim) * 1.5 * sub
-    else if (dr > 0.0) along += thrust * turbo * (1 - (along / lim).let { it * it }) * sub * dr * (if (grounded) 1.0 else RACE_AIR_THRUST)
-    // the cruise pace (the player's pod): below the Woodland pace it runs on by itself up to it, whatever the accelerator does (so after a brake it
-    // picks up again by itself). Above it nothing takes the speed away (1.9.1): with the accelerator let go the speed reached is kept; only the brake
-    // lowers it, and only for as long as it is held.
-    if (cruise > 0.0 && !r.finished && dr >= 0.0) {
-        if (along < cruise) along = min(cruise, along + RACE_CRUISE_ACCEL * sub * (if (grounded) 1.0 else RACE_AIR_THRUST))
-    }
-    // the way it goes (1.6.0, as the runner moves: his speed is along his heading, always): ON THE GROUND there is no sideways speed at all, so no drift
-    // and no heavy turn: the way the pod goes is the way it points, at once. (A bounce off a trunk or another pod leaves its sideways part behind: it is
-    // the speed along the new heading that is kept.) In the air there is no grip: it flies on the way it was going, the nose turning meanwhile.
-    if (gliding) {
-        val phi = phi0 * exp(-TREE_GLIDE_GRIP * sub)
-        val sp = along
-        along = sp * cos(phi); across = sp * sin(phi)
-    }
-    else if (grounded) across = 0.0
-    else {
-        // 1.9.6: in the air the pod is steered too. Its way swings round to the nose at RACE_AIR_GRIP with the speed kept (it used to fly straight on
-        // whatever the steering did, only the nose turned), so a jump can be aimed: turn in the air and it lands where it points.
-        val sp = hypot(along, across)
-        if (sp > 1e-6) { val phi = atan2(across, along) * exp(-RACE_AIR_GRIP * sub); along = sp * cos(phi); across = sp * sin(phi) }
-    }
-    if (pipe != null) { r.tubeV = along; r.slip = 0.0; Tube.move(b, pipe.first, sub); return }
-    r.slip = abs(across)
-    r.vx = fx * along + fz * across
-    r.vz = fz * along - fx * across
-    b.x += r.vx * sub; b.z += r.vz * sub
 }
 
 /**
- * A wall guides the pod (1.7.0: the game is a wall-guided one, nothing stops or throws it back). [nx], [nz] is the wall's normal (unit, out of the wall).
- * The speed into the wall is taken out and nothing comes back, no speed is lost, and the nose swings along the wall (at [WALL_GUIDE] per second, stronger than
- * the steering into it) to the side it was already heading; a dead-on touch goes the way it is steered (to the right if not at all). So the pod runs
- * along the trunk, the hill or the canyon wall instead of standing against it. Returns the speed that was into the wall (m/s).
+ * Off the course for a while (over its edge, down a ravine, on another arm of it), or stuck: back onto it, rolling, at the last place it was on (past
+ * the drop it fell into, so it is not sent into it again). While it is on the way the place is kept.
  */
-private fun slideAlong(b: PodBody, nx: Double, nz: Double, sub: Double, keepSpeed: Boolean = false): Double {
-    val r = b.race
-    val into = r.vx * nx + r.vz * nz
-    val speed0 = hypot(r.vx, r.vz)
-    var hit = 0.0
-    if (into < 0) { r.vx -= into * nx; r.vz -= into * nz; hit = -into }
-    val fx = -sin(b.heading); val fz = -cos(b.heading)
-    var tx = -nz; var tz = nx
-    val dot = tx * fx + tz * fz
-    if (abs(dot) < 0.05) {
-        val side = if (r.steerNow < 0) -1.0 else 1.0
-        if ((tx * cos(b.heading) - tz * sin(b.heading)) * side < 0) { tx = -tx; tz = -tz }
-    } else if (dot < 0) { tx = -tx; tz = -tz }
-    var dh = atan2(-tx, -tz) - b.heading
-    while (dh > PI) dh -= 2 * PI
-    while (dh < -PI) dh += 2 * PI
-    b.heading += dh * min(1.0, WALL_GUIDE * sub)
-    // A trunk (keepSpeed, 1.9.1): the Woodland bounce loses nothing. The speed into the bark is not taken out of the pod's pace but turned along the bark:
-    // all of it goes on along the tangent, and the pod glides (see podPhysics) while its nose swings round after it.
-    if (keepSpeed && hit > 0.0) {
-        val s = if (r.vx * tx + r.vz * tz >= 0.0) 1.0 else -1.0
-        r.vx = tx * speed0 * s; r.vz = tz * speed0 * s
-        r.glide = TREE_GLIDE_TIME
-    }
-    return hit
-}
-
-/**
- * The pod against the world, one substep: the rock and the glass push it out (the speed into them reflected softly), it goes into or
- * out of a lake's tube, and its height: on the ground (or water, or the tube's floor) it rides it, taking the ground's rate as its own
- * vertical speed, so where the ground falls away (a ramp's lip, a crest) it flies on under gravity until it comes down. Returns how hard
- * it hit the rock (m/s into it), 0 for none.
- */
-/** Less than 3 m in a second, whatever holds it (rock, trunk, slope, glass): back onto the way, rolling. */
-fun unstick(b: PodBody, ride: Boolean, pace: Double) {
-    val r = b.race
-    val now = r.time
-    if (hypot(b.x - r.stuckX, b.z - r.stuckZ) > 3.0 || now < r.stuckAt) { r.stuckX = b.x; r.stuckZ = b.z; r.stuckAt = now }
-    // bouncing to and fro in a corner moves more than 3 m each time, so a longer look as well: under 10 m in 3 s
-    if (hypot(b.x - r.slowX, b.z - r.slowZ) > 10.0 || now < r.slowAt) { r.slowX = b.x; r.slowZ = b.z; r.slowAt = now }
-    if (now - r.stuckAt < 1.0 && now - r.slowAt < 3.0) return
-    val v = max(pace, 12.0)
-    if (r.tubeOn) { r.tubeAl = 0.0; r.tubeV = v }
-    else {
-        if (ride) { b.heading += PI; b.x -= sin(b.heading) * 6.0; b.z -= cos(b.heading) * 6.0 }
-        else {
-            val i = (RaceTrack.nearest(b.x, b.z, r.index) + 6) % RaceTrack.size
-            b.x = RaceTrack.xs[i]; b.z = RaceTrack.zs[i]
-            b.heading = atan2(-RaceTrack.dxs[i], -RaceTrack.dzs[i])
-        }
-        r.settle(b.x, b.z)
-        r.vx = -sin(b.heading) * v; r.vz = -cos(b.heading) * v
-    }
-    r.stuckX = b.x; r.stuckZ = b.z; r.stuckAt = now
-    r.slowX = b.x; r.slowZ = b.z; r.slowAt = now
-}
-
-/**
- * A wall, steep or leaning: the pod glances off it and rolls on forward along it, with a low hop (an arc, a third of a ramp's jump), never
- * thrown back. [sp0] is its speed before the hit: a glancing hit keeps nearly all of it, a head-on one about half, turned along the wall.
- */
-private fun rockBounce(b: PodBody, nx: Double, nz: Double, hit: Double, sp0: Double, now: Double) {
-    val r = b.race
-    if (hit < 2.5 || sp0 < 1e-6 || now - r.bounceAt < 0.25) return
-    val k = (hit / 14.0).coerceIn(0.0, 1.0)
-    val fx = -sin(b.heading); val fz = -cos(b.heading)
-    var tx = -nz; var tz = nx
-    val d = tx * fx + tz * fz
-    if (abs(d) < 0.05) {
-        val side = if (r.steerNow < 0) -1.0 else 1.0
-        if ((tx * cos(b.heading) - tz * sin(b.heading)) * side < 0) { tx = -tx; tz = -tz }
-    } else if (d < 0) { tx = -tx; tz = -tz }
-    val keep = 0.92 - 0.35 * (hit / sp0).coerceIn(0.0, 1.0)
-    r.vx = tx * sp0 * keep; r.vz = tz * sp0 * keep
-    r.vy = max(r.vy, 2.5 + 3.5 * k)   // 0.3 to 0.9 m high at this gravity
-    r.y += 0.06                        // off the ground, so the next step flies and does not take the ground's own rate
-    r.bounceAt = now; r.bounceK = k
-}
-
-fun podWorld(b: PodBody, sub: Double, now: Double): Double {
-    val r = b.race
-    var hit = 0.0
-    if (r.tubeOn) {   // (2.2.0) rolling in the glass: the glass is its floor, its walls and its roof; only whether it is still in is asked
-        r.inTube = r.tubeU > 0.0 && r.tubeU < (r.tubeLake?.tubeLen ?: 0.0)
-        if (!r.inTube) {   // out of the mouth: flying from where it was, on the floor, a wall or the roof
-            r.tubeOn = false; r.exitRoll = r.tubeTh
-            r.groundPrev = World.surface(b.x, b.z, false, r.y); r.vy = r.vy.coerceIn(-8.0, 8.0); r.air = 0.05
-        }
-        return 0.0
-    }
-    // continuous check: a step that ends in the open but went through rock is taken back (pushOut sees only where it ends)
-    Cave.local(b.x, b.z)?.let { (ns, nl) ->
-        val px = b.x - r.vx * sub; val pz = b.z - r.vz * sub
-        val (s, l) = Cave.local(px, pz) ?: return@let
-        val feet = r.y - groundHeight(px, pz)
-        val v = hypot(r.vx, r.vz)
-        if (v > 1e-6 && !Cave.hill.blocked(s, l, feet, Cave.BODY) && !Cave.hill.blocked(ns, nl, feet, Cave.BODY) &&
-            !Cave.hill.passes(s, l, feet, ns, nl, feet, Cave.BODY)) {
-            b.x = px; b.z = pz
-            hit = slideAlong(b, -r.vx / v, -r.vz / v, sub); rockBounce(b, -r.vx / v, -r.vz / v, hit, v, now)
-        }
-    }
-    val push = World.pushOut(b.x, b.z, r.y, POD_RADIUS + POD_ROCK_MARGIN, r.inTube)
-    if (push != null) {
-        val (px, pz) = push
-        val l = hypot(px, pz)
-        // out of the rock a little at a time (never a jump of metres): the pod is eased off the wall along its normal
-        val ease = if (l > 0.6) 0.6 / l else 1.0
-        b.x += px * ease; b.z += pz * ease
-        if (l > 1e-9) { val sp0 = hypot(r.vx, r.vz); hit = slideAlong(b, px / l, pz / l, sub); rockBounce(b, px / l, pz / l, hit, sp0, now) }   // (wall-guided, 1.7.0: it runs on along the rock, nothing is thrown back or lost)
-    }
-    r.inTube = World.tubeState(b.x, b.z, r.y, r.inTube)
-    if (World.inFall(b.x, b.z, r.y)) r.splash = 0.9
-    val ground = World.surface(b.x, b.z, r.inTube, r.y)   // (1.9.6: hills and canyon walls are ridden over: the pod's height says whether it is on a hill's roof or in its way under it)
-    if (r.y <= ground + 0.03) {
-        if (r.air > 0.12 && r.vy < -3.0) { r.landAt = now; r.landV = -r.vy }   // a landing (the camera and the sound take it)
-        // on it: the ground's own rate is the pod's vertical speed (up a ramp it climbs at the ramp's rate, and keeps it past the lip)
-        r.vy = ((ground - r.groundPrev) / sub).coerceIn(-25.0, 25.0)
-        r.y = ground
-        r.air = 0.0
-    } else {
-        r.vy -= POD_GRAVITY * sub
-        r.y += r.vy * sub
-        r.air += sub
-        if (r.y < ground) r.y = ground   // (comes down next substep with its speed as the landing)
-    }
-    r.groundPrev = ground
-    Cave.local(b.x, b.z)?.let { (cs, cl) ->
-        val g = groundHeight(b.x, b.z)
-        val lim = g + Cave.hill.headLimit(cs, cl, r.y - g, Cave.BODY)
-        if (r.y > lim) { r.y = max(ground, lim); if (r.vy > 0) r.vy = 0.0 }
-    }
-    val deck = Bridges.ceiling(b.x, b.z, r.y)
-    if (r.y > deck) { r.y = max(ground, deck); if (r.vy > 0) r.vy = 0.0 }
-    return hit
+private fun backOnCourse(b: PodBody, dt: Double, pace: Double) {
+    val r = b.race; val o = r.orb; val w = RaceTrack.world; val sp = o.spot; val l = w.route.lines[sp.line]
+    val arc = w.route.arc(sp)
+    var ahead = arc - r.arc; if (w.spec.closed) { if (ahead > w.main.length / 2) ahead -= w.main.length else if (ahead < -w.main.length / 2) ahead += w.main.length }
+    val astray = abs(ahead) > 130.0
+    val drop = l.way[sp.i] == Way.AIR || l.way[sp.i] == Way.DECK
+    val off = astray || abs(sp.side) > l.half[sp.i] + LOST_SIDE || sp.over < -LOST_DEEP && o.air <= 0.0 || sp.over < -LOST_DEEP * 2.2
+    val deep = drop && sp.over < -6.0 && o.air <= 0.0
+    if (!off && !deep) {
+        r.arc = arc; r.index = w.main.at(arc)
+        r.lostT = 0.0
+        if (o.air <= 0.0 && !drop && abs(sp.side) < l.half[sp.i]) { r.goodLine = sp.line; r.goodAt = sp.i }
+    } else r.lostT += dt * (if (deep || astray || sp.over < -LOST_DEEP * 2.2) 3.0 else 1.0)
+    r.stuckT += dt
+    if (abs(b.x - r.stuckX) + abs(b.z - r.stuckZ) + abs(o.y - r.stuckY) > 5.0) { r.stuckT = 0.0; r.stuckX = b.x; r.stuckZ = b.z; r.stuckY = o.y }
+    if (r.lostT < LOST_TIME && r.stuckT < 1.3) return
+    if (r.finished) return
+    val g = w.route.lines[r.goodLine]; var i = r.goodAt
+    // on past what it fell from (a jump missed is a jump paid for with time, not a trap)
+    var k = 0
+    while (k < 60 && (0..6).any { val j = g.wrap(i + it); g.way[j] == Way.AIR || g.ring[j] || g.kicks.any { q -> val e = q.s - g.s[j]; e > -4 && e < q.run + 6 } }) { i = g.wrap(i + 3); k++ }
+    putOnLine(b, r.goodLine, g.wrap(i + 3), 0.0, max(pace, 14.0))
+    r.resets++
 }
 
 /** The player's pod has crashed ([side] which way it was thrown): the camera kicks, the count goes up. */
@@ -806,18 +485,20 @@ private fun crashed(s: Simulation, side: Int) {
     s.impactSide = side
 }
 
-/**
- * The steering the computer pods use (and any pod after the finish): towards a point on its line ahead ([lane] m right of the middle),
- * in proportion to the angle.
- */
-fun autoSteer(b: PodBody, ahead: Double = 26.0, gain: Double = 2.2, lane: Double = 0.0): Double {
-    val i = RaceTrack.nearest(b.x, b.z, b.race.index)
-    val j = RaceTrack.indexAt(RaceTrack.along[i] + ahead + b.race.speed * 0.35)
-    val tx = RaceTrack.xs[j] - RaceTrack.dzs[j] * lane; val tz = RaceTrack.zs[j] + RaceTrack.dxs[j] * lane
-    val want = atan2(-(tx - b.x), -(tz - b.z))
-    var d = want - b.heading
-    while (d > PI) d -= 2 * PI; while (d < -PI) d += 2 * PI
-    return (-d * gain).coerceIn(-1.0, 1.0)
+/** The angle (rad, + to the right) from a pod's nose to a point in space, as the pod sees it (its own up). */
+private fun bearing(b: PodBody, px: Double, py: Double, pz: Double): Double {
+    val o = b.race.orb
+    tmpA.set(px - b.x, py - o.y - ORB_R, pz - b.z).flatten(o.up)
+    tmpB.cross(o.nose, o.up)
+    return atan2(tmpA.dot(tmpB), tmpA.dot(o.nose))
+}
+
+/** The steering towards a point [ahead] m (and a third of a second) on along the line it is on, [lane] (-1..1 of the half width) across it. */
+fun lineSteer(b: PodBody, lane: Double, ahead: Double, gain: Double): Double {
+    val sp = b.race.orb.spot; val l = RaceTrack.world.route.lines[sp.line]
+    val j = l.at(l.s[sp.i] + ahead + b.race.speed * 0.30)
+    l.point(j, lane * l.half[j], 0.0, tmpB); val x = tmpB.x; val y = tmpB.y; val z = tmpB.z
+    return (bearing(b, x, y, z) * gain).coerceIn(-1.0, 1.0)
 }
 
 /** 0..1..0 through the catch slide of a pod's orb ([t] s since the hit, < 0 for none): the same slide apart and together as a caught Follow orb ([orbCatchSpread]). */
@@ -897,19 +578,19 @@ private fun rivalBumps(s: Simulation) {
     }
 }
 
-/** A computer pod's line across the course (m right of the middle) at its race time: slow waves, wide (the course is), a little different for each. */
+/** A computer pod's line across the way (-1..1) at its race time: slow waves, a little different for each. */
 fun aiLane(time: Double, slot: Int, skill: Double): Double {
-    val a = 11.0 - 3.0 * skill
-    val v = sin(time * (0.16 + 0.03 * slot) + slot * 1.7) * a + sin(time * 0.43 + slot * 2.9) * a * 0.35
-    return v.coerceIn(-(RACE_HALF_WIDTH - 4.0), RACE_HALF_WIDTH - 4.0)
+    val a = 0.52 - 0.16 * skill
+    return (sin(time * (0.16 + 0.03 * slot) + slot * 1.7) * a + sin(time * 0.43 + slot * 2.9) * a * 0.35).coerceIn(-0.72, 0.72)
 }
 
 private const val AI_CLEAR = 1.7    // (m) beside a trunk's bark that a computer pod wants to keep clear
 private const val AI_PROBE = 4.0    // (m) between the points it tries along a way
 
-/** The trunks round and ahead of a computer pod, a few seconds of way: from the forest that is loaded (none where the player is far off: nothing is there to weave round). */
+/** The trunks round and ahead of a computer pod, a few seconds of way. */
 private fun aiGather(s: Simulation, rv: Rival) {
     val list = rv.near; list.clear()
+    if (rv.race.orb.held) return
     val reach = (rv.race.speed * 1.1).coerceIn(14.0, 46.0) + 10.0
     val r2 = reach * reach
     val fx = -sin(rv.heading); val fz = -cos(rv.heading)
@@ -921,7 +602,7 @@ private fun aiGather(s: Simulation, rv: Rival) {
     }
 }
 
-/** How far (m, up to [len]) a straight way from the pod towards [h] runs before a trunk or rock stands on it; [len] when it is clear. */
+/** How far (m, up to [len]) a straight way from the pod towards [h] runs before a trunk stands on it; [len] when it is clear. */
 private fun aiBlocked(rv: Rival, h: Double, len: Double): Double {
     val fx = -sin(h); val fz = -cos(h)
     var d = AI_PROBE
@@ -933,60 +614,72 @@ private fun aiBlocked(rv: Rival, h: Double, len: Double): Double {
             val dx = px - t.x; val dz = pz - t.z
             if (dx * dx + dz * dz < need * need) return d
         }
-        if (World.pushOut(px, pz, rv.race.y, POD_RADIUS + 3.0, false) != null) return d
         d += AI_PROBE
     }
     return len
 }
 
 /**
- * The computer pod's plan for the frame: it aims for its line ahead ([lane]) as [autoSteer] does, but tries seven ways round that heading and takes the
- * one that is clear the farthest (a small price on leaving the line and on swinging the nose), so it winds between the trunks instead of driving at
- * them; with no way clear for a while it eases off the accelerator. The steering and the pedal are left in [Rival.aiSteer] and [Rival.aiDrive].
+ * The computer pilot's plan for the frame: it aims for a point on its way ahead, on its own lane, with the Follow orb's living winding on top (none in a loop, a pipe
+ * or the air); where trunks stand it takes the clearest of seven ways round that. At a fork each pilot makes up its mind anew every lap.
  */
-private fun aiPlan(s: Simulation, rv: Rival, ahead: Double, gain: Double, lane: Double, dt: Double) {
-    val rr = rv.race
-    val i = RaceTrack.nearest(rv.x, rv.z, rr.index)
-    val j = RaceTrack.indexAt(RaceTrack.along[i] + ahead + rr.speed * 0.35)
-    // (1.8.0: where the way is narrow, in a tunnel, a canyon or a glass tube, the line keeps to the middle of it)
-    val way = RaceTrack.edge[j]
-    val lane = lane.coerceIn(-max(0.0, way - 1.5), max(0.0, way - 1.5))
-    val tx = RaceTrack.xs[j] - RaceTrack.dzs[j] * lane; val tz = RaceTrack.zs[j] + RaceTrack.dxs[j] * lane
-    // the living line: the Follow orb's winding as a bias on where it aims (fading out towards the verge of the course)
-    val here = RaceTrack.edge[i]
-    val from = min(AI_EDGE_FROM, here * 0.5)
-    val edge = 1.0 - ease01((abs(RaceTrack.lateral(rv.x, rv.z, i)) - from) / max(1.0, min(7.0, here * 0.35)))
-    val want = atan2(-(tx - rv.x), -(tz - rv.z)) + rv.life.bias(dt, rr.time, rv.life.free, edge)
-    var best = want; var bestFree = 1e9; var bestCost = Double.MAX_VALUE
-    val len = (rr.speed * 1.1).coerceIn(14.0, 46.0)
-    for (k in -3..3) {
-        val dh = k * 0.2
-        val h = want + dh
-        val free = if (rv.near.isEmpty()) len else aiBlocked(rv, h, len)
-        var swing = h - rv.heading
-        while (swing > PI) swing -= 2 * PI; while (swing < -PI) swing += 2 * PI
-        val cost = (len - free) * 1.5 + abs(dh) * 8.0 + abs(swing) * 3.0
-        if (cost < bestCost) { bestCost = cost; best = h; bestFree = free }
+private fun aiPlan(rv: Rival, skill: Double, dt: Double) {
+    val rr = rv.race; val o = rr.orb; val w = RaceTrack.world; val route = w.route
+    val ahead = 15.0 + 8.0 * skill; val gain = 1.9 + 0.7 * skill
+    val sp = o.spot; val here = route.lines[sp.line]
+    var li = sp.line; var from = here.s[sp.i]
+    if (li == 0) for ((k, b) in route.branches.withIndex()) {
+        val a = b.main[0]; val c = b.main[b.n - 1]
+        if (rr.arc > a - 5 && rr.arc < (a + c) / 2 && hash(rv.spec.slot * 31 + rr.lap, k, 7717) < 0.42) { li = k + 1; from = b.s[route.atMain(b, rr.arc)] }
     }
-    var d = best - rv.heading
-    while (d > PI) d -= 2 * PI; while (d < -PI) d += 2 * PI
-    rv.life.free = bestFree.coerceAtMost(len * 1.5)
-    rv.aiSteer = rv.life.slewed((-d * gain).coerceIn(-1.0, 1.0), dt, bestFree < len * 0.5)
-    rv.aiDrive = if (bestFree < len * 0.45 && rr.speed > 12.0) -0.5 else 1.0
+    val l = route.lines[li]
+    val j = l.at(from + ahead + rr.speed * 0.30)
+    var lane = rv.lane
+    // a kicker on one side of the way: lined up for it, or clear past it
+    for (q in l.kicks) if (q.half > 0) { var e = q.s - from; if (l.closed && e < 0) e += l.length; if (e in 0.0..110.0) lane = (if (rv.spec.slot % 2 == 0) q.lane else -q.lane) / l.half[j] }
+    l.point(j, (lane * l.half[j]).coerceIn(-(l.half[j] - 2.2), l.half[j] - 2.2), 0.0, tmpB)
+    val x = tmpB.x; val y = tmpB.y; val z = tmpB.z
+    var turn = bearing(rv, x, y, z)
+    var free = 60.0; var blocked = false
+    if (!o.held && o.up.y > 0.8) {
+        val edge = 1.0 - ease01((abs(sp.side) / here.half[sp.i] - 0.45) / 0.35)
+        turn -= rv.life.bias(dt, rr.time, rv.life.free, edge) * (if (o.air > 0) 0.0 else ease01((here.half[sp.i] - 7.0) / 7.0))
+        if (rv.near.isNotEmpty()) {
+            val len = (rr.speed * 1.1).coerceIn(14.0, 46.0)
+            var best = turn; var bestCost = Double.MAX_VALUE
+            for (k in -3..3) {
+                val t = turn + k * 0.16; val f = aiBlocked(rv, rv.heading - t, len)
+                val cost = (len - f) * 1.5 + abs(k) * 1.4 + abs(t) * 3.0
+                if (cost < bestCost) { bestCost = cost; best = t; free = f }
+            }
+            turn = best; blocked = free < len * 0.5
+        }
+    }
+    rv.life.free = free
+    rv.aiSteer = rv.life.slewed((turn * gain).coerceIn(-1.0, 1.0), dt, blocked || o.held || here.half[sp.i] < 9)
+    rv.aiDrive = 1.0
 }
 
-/** A computer pod against the trunks it has gathered: out of the trunk, and on along it (wall-guided, like the player's pod). */
+/** A computer pod against the trunks it has gathered. */
 private fun aiTrunks(rv: Rival, sub: Double) {
-    for (t in rv.near) {
-        val (ax, az) = t.collisionRadii
-        val need = (ax + az) * 0.5 + POD_RADIUS
-        val dx = rv.x - t.x; val dz = rv.z - t.z
-        val d = hypot(dx, dz)
-        if (d >= need) continue
-        val nx = if (d > 1e-6) dx / d else 1.0; val nz = if (d > 1e-6) dz / d else 0.0
-        rv.x += nx * (need - d); rv.z += nz * (need - d)
-        slideAlong(rv, nx, nz, sub, keepSpeed = true)
-    }
+    for (t in rv.near) trunk(rv, t, sub)
+}
+
+/** One orb against one trunk: out of the bark and rolled off along it ([OrbMotion.roll]). The speed into it (m/s), 0 when they do not touch. */
+private fun trunk(b: PodBody, t: Tree, sub: Double): Double {
+    val (ax, az) = t.collisionRadii
+    val need = (ax + az) * 0.5 + POD_RADIUS
+    val dx = b.x - t.x; val dz = b.z - t.z
+    if (abs(dx) >= need || abs(dz) >= need) return 0.0
+    val d = hypot(dx, dz)
+    if (d >= need) return 0.0
+    val o = b.race.orb; val g = RaceTrack.world.terrain.height(t.x, t.z)
+    if (o.y > g + 15.0 * t.scale || o.y < g - 4.0) return 0.0
+    val nx = if (d > 1e-6) dx / d else 1.0; val nz = if (d > 1e-6) dz / d else 0.0
+    b.x += nx * (need - d); b.z += nz * (need - d)
+    val hit = OrbMotion.roll(o, nx, nz, b.race.steerNow, sub, work)
+    if (hit > 0) b.heading = atan2(-o.nose.x, -o.nose.z)
+    return hit
 }
 
 /** A touch of weight (a trunk, another pod): the orb slides apart in glitch and the lens kicks at the same moment (the Woodland catch, the kick not held back until the glitch is over). */
@@ -996,34 +689,20 @@ private fun podTouchFx(s: Simulation) {
 }
 
 /**
- * The player's orb (one sphere, POD_RADIUS) against the trunks near it. Wall-guided (1.7.0): a trunk does not stop it or throw it back: it is
- * pushed out of the bark and runs on along it ([slideAlong]), with all the speed along the bark. Only a hard touch ([TREE_GLITCH_MIN]) is felt, as in
- * Woodland: the orb slides apart in glitch ([Simulation.foCaughtT]) and then the lens kicks ([Simulation.foKick]); a harder one ([TREE_CRASH]) also
- * counts as a crash, kicks the camera and buzzes (it costs no speed).
+ * The player's orb against the trunks near it: it rolls off the bark and keeps its speed. Only a hard touch ([TREE_GLITCH_MIN]) is felt: the orb slides apart
+ * in glitch; a harder one ([TREE_CRASH]) counts as a crash, kicks the camera and buzzes.
  */
 private fun podCrash(s: Simulation, sub: Double) {
     val r = s.race
-    val rx = cos(s.heading); val rz = -sin(s.heading)
-    val near = s.nearRunner.get(s, s.x, s.z)
-    for (t in near) {
-        val (ax, az) = t.collisionRadii
-        val trunk = (ax + az) * 0.5
-        val dx = s.x - t.x; val dz = s.z - t.z
-        val d = hypot(dx, dz)
-        val need = trunk + POD_RADIUS
-        if (d >= need) continue
-        val nx = if (d > 1e-6) dx / d else rx; val nz = if (d > 1e-6) dz / d else rz
-        // out of the trunk, and on along its bark
-        s.x += nx * (need - d); s.z += nz * (need - d)
-        val n = slideAlong(s, nx, nz, sub, keepSpeed = true)
+    for (t in s.nearRunner.get(s, s.x, s.z)) {
+        val n = trunk(s, t, sub)
         if (n > TREE_GLITCH_MIN && r.crashCool <= 0) {
             r.crashCool = RACE_CRASH_COOL
-            podTouchFx(s)   // the orb's glitch and the lens kick, together
+            if (s.foCaughtT < 0.0) s.foCaughtT = 0.0   // the orb's glitch (the lens keeps still: 3.0.0)
             if (n > TREE_CRASH) {
                 r.crashes++; r.lastCrash = s.elapsed
                 s.hits++
-                s.impact = IMPACT_DURATION
-                s.impactSide = if (nx * rx + nz * rz >= 0) 1 else -1
+                s.impact = IMPACT_DURATION; s.impactSide = if ((s.x - t.x) * cos(s.heading) - (s.z - t.z) * sin(s.heading) >= 0) 1 else -1
             }
         }
     }
@@ -1031,59 +710,57 @@ private fun podCrash(s: Simulation, sub: Double) {
 
 /** Where on the course a pod is: laps, the line, the pads, the finish; for the player ([s] given) the result after the coast. */
 private fun progress(b: PodBody, s: Simulation?) {
-    val r = b.race
-    val before = r.index
-    val i = RaceTrack.nearest(b.x, b.z, before)
-    r.index = i
-    val n = RaceTrack.size
-    if (i in (n * 2 / 5) until (n * 3 / 5)) r.halfway = true
-    // over the line (from the end of the course into its start). The first time is from the grid: the clock already runs from the go,
-    // so lap 1 is timed from the go. After that a lap counts only with the far side done (no lap from reversing over the line).
-    if (before > n * 9 / 10 && i < n / 10) {
-        if (!r.crossed) r.crossed = true
-        else if (r.halfway && !r.finished) {
-            val lapTime = r.time - r.lapStart
-            r.lastLap = lapTime
-            if (r.bestLap < 0 || lapTime < r.bestLap) r.bestLap = lapTime
-            r.lap++
-            r.lapStart = r.time
-            if (r.lap >= RACE_LAPS) { r.finished = true; r.finishTime = r.time }
+    val r = b.race; val t = RaceTrack
+    val at = r.arc
+    if (t.closed) {
+        val len = t.length
+        if (at > len * 0.4 && at < len * 0.6) r.halfway = true
+        // over the line (from the end of the course into its start). The first time is from the grid: the clock already runs from the go, so lap 1 is timed from the
+        // go. After that a lap counts only with the far side done (no lap from reversing over the line).
+        if (r.lastArc > len * 0.9 && at < len * 0.1) {
+            if (!r.crossed) r.crossed = true
+            else if (r.halfway && !r.finished) lapDone(r, t.laps)
+            r.halfway = false
         }
-        r.halfway = false
+    } else {
+        if (!r.crossed && at >= t.start) r.crossed = true
+        if (r.crossed && !r.finished && at >= t.goal) lapDone(r, 1)
     }
+    r.lastArc = at
     // boost pads: running over one starts a boost (each pad once per pass)
     r.onPad = false
-    val at = RaceTrack.along[i]
-    for ((k, p) in RaceTrack.pads.withIndex()) {
-        var d = at - p
-        if (d > RaceTrack.length / 2) d -= RaceTrack.length
-        if (d < -RaceTrack.length / 2) d += RaceTrack.length
-        if (abs(d) < RACE_PAD_LEN / 2 && abs(RaceTrack.lateral(b.x, b.z, i)) < RACE_PAD_HALF) {
-            r.onPad = true
-            if (r.lastPad != k) { r.turbo = RACE_TURBO_TIME; r.lastPad = k }
-        }
+    val sp = r.orb.spot
+    if (r.orb.air <= 0.0) for ((k, p) in t.world.placed.pads.withIndex()) {
+        if (p.line != sp.line) continue
+        val l = t.world.route.lines[p.line]; var d = l.s[sp.i] - p.s
+        if (l.closed) { if (d > l.length / 2) d -= l.length else if (d < -l.length / 2) d += l.length }
+        if (abs(d) < PAD_LEN / 2 && abs(sp.side - p.lane) < PAD_HALF + 0.8) { r.onPad = true; if (r.lastPad != k) { r.turbo = RACE_TURBO_TIME; r.lastPad = k } }
+        else if (abs(d) > 60 && r.lastPad == k) r.lastPad = -1
     }
-    // after the finish the player's pod coasts on, then the result shows (the menu, with the times); the computer pods still out
-    // there finish their race at once (the same driving, run ahead), so the result is complete
+    // after the finish the player's pod coasts on, then the result shows (the menu, with the times); the computer pods still out there get the time they are heading for
     if (s != null && r.finished && r.coast >= RACE_FINISH_COAST && s.phase == Phase.RUNNING) {
         finishAiRivals(s)
         s.phase = Phase.FALLEN; s.phaseTime = 0.0
     }
 }
 
-/** The computer pods still racing when the player's race is over: their race is run on to its end (no trunks: quick), for the result. */
+private fun lapDone(r: RaceState, laps: Int) {
+    val lapTime = r.time - r.lapStart
+    r.lastLap = lapTime
+    if (r.bestLap < 0 || lapTime < r.bestLap) r.bestLap = lapTime
+    r.lap++
+    r.lapStart = r.time
+    if (r.lap >= laps) { r.finished = true; r.finishTime = r.time }
+}
+
+/** The computer pods still racing when the player's race is over: the time each would come in at, at the pace it has kept so far. */
 fun finishAiRivals(s: Simulation) {
-    val dt = 1.0 / 60
-    val top = raceTop(s.difficulty)
     for (rv in s.rivals) {
-        if (rv.spec.kind != RivalKind.AI) continue
-        var guard = 0
-        val rtop = top * (0.90 + 0.12 * rv.spec.skill)
-        while (!rv.race.finished && guard++ < 60 * 900) {
-            tick(rv.race, dt)
-            for (n in 0 until 4) podPhysics(rv, autoSteer(rv, ahead = 22.0 + 10 * rv.spec.skill, gain = 1.7 + 0.8 * rv.spec.skill, lane = rv.lane), dt / 4, rtop)
-            progress(rv, null)
-        }
+        val r = rv.race
+        if (rv.spec.kind != RivalKind.AI || r.finished) continue
+        val done = r.progress().coerceAtLeast(1.0); val pace = (done / max(r.time, 1.0)).coerceIn(10.0, 60.0)
+        r.finishTime = r.time + (RaceTrack.total - done).coerceAtLeast(0.0) / pace
+        r.finished = true; r.lap = RaceTrack.laps
     }
 }
 
@@ -1100,7 +777,7 @@ fun standings(s: Simulation, myName: String = "You", myColour: Int = s.raceSlot)
     all += E("me", myName, s.race, true, myColour, false)
     for (rv in s.rivals) all += E(rv.id, rv.name, rv.race, false, rv.spec.colour, rv.out)
     val sorted = all.sortedWith(compareBy<E>({ if (it.out) 2 else if (it.r.finished) 0 else 1 }, { if (it.r.finished) it.r.finishTime else -it.r.progress() }))
-    return sorted.mapIndexed { k, e -> Standing(e.id, e.name, k + 1, if (e.r.finished) e.r.finishTime else -1.0, min(e.r.lap, RACE_LAPS), e.me, e.colour, e.out) }
+    return sorted.mapIndexed { k, e -> Standing(e.id, e.name, k + 1, if (e.r.finished) e.r.finishTime else -1.0, min(e.r.lap, RaceTrack.laps), e.me, e.colour, e.out) }
 }
 
 /** m:ss.cc for a time in seconds ("-" when there is none yet). */

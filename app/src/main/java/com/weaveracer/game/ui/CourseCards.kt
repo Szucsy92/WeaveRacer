@@ -1,12 +1,17 @@
 /*
  * Weave Racer - ui/CourseCards.kt
- * (2.7.0) The course cards on the start card of a race: swipe (or tap the arrows) to page through the courses; the card on show is the course
- * that is raced. Each card has a picture of the course (its line seen from above, drawn from the course itself, on the course's own colours),
- * its name, a line about it and what is on it (counted from the built course, so it cannot drift from the course).
+ * The course cards on the start card of a race: swipe (or tap the arrows) to page through the courses; the card on show is the course that is
+ * raced. Each card has a picture of the course (taken in the game itself, assets/courses), its name, a line about it, its laps and length, and
+ * what is on it, all from the catalogue (world/CourseCatalog). While a card is on show its course is built in the background; once it stands
+ * it takes its place behind the menu, and the race starts on it at once.
  */
 package com.weaveracer.game.ui
 
-import androidx.compose.foundation.Canvas
+import android.graphics.BitmapFactory
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,6 +20,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -24,128 +30,127 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.weaveracer.game.sim.CoursePick
-import com.weaveracer.game.sim.Courses
+import com.weaveracer.game.world.CourseCatalog
+import com.weaveracer.game.world.CourseSpec
+import com.weaveracer.game.world.CourseWorlds
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.max
-import kotlin.math.min
 
-/** What a course card shows besides the picture: its colours (sky, ground, the electric violet line) and a line about it. */
-private class CardLook(val top: Color, val bottom: Color, val line: String)
-
-private val CardLooks = listOf(
-    CardLook(Color(0xFF07251A), Color(0xFF2F7A45), "A loop through the woods: the hills and the gorges follow its curve."),
-    CardLook(Color(0xFF062B3D), Color(0xFF1F8C99), "Rolling waves of ground: keep your speed over the crests."),
-    CardLook(Color(0xFF2B1209), Color(0xFFB4532A), "A dry gorge: walls to ride, bridges over the drop."),
-    CardLook(Color(0xFF241031), Color(0xFFC46A22), "Straights and corners, a canyon, a cave through the rock, and a lake with a glass tube under it."),
-)
 private val Violet = Color(0xFF9B3DFF)
-private val CardText = Color(0xFFEBEBEE)
-private val CardMuted = Color(0xFFB4B3BD)
+private val CardText = Color(0xFFF2F0F6)
+private val CardMuted = Color(0xFFC9C5D4)
+private val CardShape = RoundedCornerShape(16.dp)
+/** A card stays this long on show before its course is built (ms): paging through quickly builds nothing. */
+private const val BUILD_AFTER_MS = 350L
 
-/** A course seen from above: its line scaled into a unit box (x, y pairs), where the lakes are (x, y, radius), and what is on it. */
-private class Preview(val line: FloatArray, val lakes: FloatArray, val chips: List<String>)
-
-private fun preview(index: Int): Preview {
-    val c = Courses.build(index)
-    val n = c.xs.size
-    var x0 = Double.MAX_VALUE; var x1 = -Double.MAX_VALUE; var z0 = Double.MAX_VALUE; var z1 = -Double.MAX_VALUE
-    for (i in 0 until n) { x0 = min(x0, c.xs[i]); x1 = max(x1, c.xs[i]); z0 = min(z0, c.zs[i]); z1 = max(z1, c.zs[i]) }
-    val span = max(max(x1 - x0, z1 - z0), 1.0)
-    val ox = (x0 + x1) / 2; val oz = (z0 + z1) / 2
-    val step = max(1, n / 140)
-    val pts = ArrayList<Float>()
-    var i = 0
-    while (i < n) { pts += ((c.xs[i] - ox) / span).toFloat(); pts += ((c.zs[i] - oz) / span).toFloat(); i += step }
-    val lakes = FloatArray(c.lakes.size * 3)
-    for ((k, l) in c.lakes.withIndex()) { lakes[k * 3] = ((l.x - ox) / span).toFloat(); lakes[k * 3 + 1] = ((l.z - oz) / span).toFloat(); lakes[k * 3 + 2] = (l.r / span).toFloat() }
-    val chips = ArrayList<String>()
-    chips += "${c.length.toInt()} m"
-    if (c.ramps.isNotEmpty()) chips += "${c.ramps.size} jumps"
-    if (c.canyons.isNotEmpty()) chips += "${c.canyons.size} canyon" + if (c.canyons.size > 1) "s" else ""
-    if (c.ridges.isNotEmpty()) chips += "${c.ridges.size} tunnel" + if (c.ridges.size > 1) "s" else ""
-    if (c.lakes.isNotEmpty()) chips += "lake tube"
-    return Preview(pts.toFloatArray(), lakes, chips)
-}
-
-/** The swipeable course cards. The shown one is the course of the next race ([CoursePick]). */
+/** The swipeable course cards. The shown one is the course of the next race ([CoursePick]); [onCourse] is told once it stands. */
 @Composable
-fun CourseCarousel(modifier: Modifier = Modifier) {
-    val count = Courses.count
-    var page by remember { mutableIntStateOf(if (CoursePick.index in 0 until count) CoursePick.index else Courses.FIRST.coerceIn(0, count - 1)) }
-    LaunchedEffect(page) { CoursePick.index = page }
-    val look = CardLooks[page.coerceIn(0, CardLooks.size - 1)]
-    val pv by produceState<Preview?>(null, page) { value = null; value = withContext(Dispatchers.Default) { runCatching { preview(page) }.getOrNull() } }
-    fun go(d: Int) { page = (page + d + count) % count }
-    var acc by remember { mutableIntStateOf(0) }
+fun CourseCarousel(modifier: Modifier = Modifier, onCourse: (Int) -> Unit = {}) {
+    val count = CourseCatalog.count
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var page by remember { mutableIntStateOf(if (CoursePick.index in 0 until count) CoursePick.index else 0) }
+    var length by remember { mutableIntStateOf(0) }           // of the course on show (m), 0 until it is built
+    var width by remember { mutableIntStateOf(1) }
+    val slide = remember { Animatable(0f) }                   // where the cards stand (px), 0: the card on show in the middle
+    // the pictures: all seven stay decoded while the menu is up
+    val pictures by produceState<Map<String, ImageBitmap>>(emptyMap()) {
+        value = withContext(Dispatchers.IO) {
+            val out = HashMap<String, ImageBitmap>()
+            for (c in CourseCatalog.specs) runCatching { context.assets.open("courses/${c.id}.jpg").use { BitmapFactory.decodeStream(it) } }.getOrNull()?.let { out[c.id] = it.asImageBitmap() }
+            out
+        }
+    }
+    LaunchedEffect(page) {
+        CoursePick.index = page; length = 0
+        if (!CourseWorlds.ready(page)) delay(BUILD_AFTER_MS)
+        val w = withContext(Dispatchers.Default) { CourseWorlds.get(page) }
+        length = (if (w.spec.closed) w.route.main.length else w.goal).toInt()
+        onCourse(page)
+    }
+    /** Lets the cards glide on by [d] (-1, 0, 1) and makes the one that comes the card on show. */
+    fun go(d: Int) {
+        scope.launch {
+            slide.animateTo(-d * width.toFloat(), tween(if (d == 0) 160 else 230, easing = FastOutSlowInEasing))
+            if (d != 0) page = (page + d + count) % count
+            slide.snapTo(0f)
+        }
+    }
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            Modifier.fillMaxWidth().height(140.dp).clip(RoundedCornerShape(16.dp)).border(1.dp, Violet.copy(alpha = .55f), RoundedCornerShape(16.dp))
+            Modifier.fillMaxWidth().height(186.dp).clip(CardShape).background(Color(0xFF0B0A14)).onSizeChanged { width = it.width.coerceAtLeast(1) }
                 .pointerInput(count) {
                     detectHorizontalDragGestures(
-                        onDragStart = { acc = 0 }, onDragCancel = { acc = 0 },
-                        onDragEnd = { if (acc < -40) go(1) else if (acc > 40) go(-1); acc = 0 },
-                    ) { change, d -> change.consume(); acc += d.toInt() }
+                        onDragCancel = { go(0) },
+                        onDragEnd = { val at = slide.value; val far = width * .18f; go(if (at < -far) 1 else if (at > far) -1 else 0) },
+                    ) { change, d -> change.consume(); scope.launch { slide.snapTo((slide.value + d).coerceIn(-width.toFloat(), width.toFloat())) } }
                 },
         ) {
-            Canvas(Modifier.matchParentSize()) {
-                drawRect(Brush.verticalGradient(listOf(look.top, look.bottom)))
-                val p = pv ?: return@Canvas
-                val side = min(size.width * .55f, size.height * .86f)
-                val cx = size.width * .72f; val cy = size.height * .5f
-                fun at(x: Float, y: Float) = Offset(cx + x * side, cy + y * side)
-                for (k in 0 until p.lakes.size / 3) drawCircle(Color(0x663F8CFF), p.lakes[k * 3 + 2] * side, at(p.lakes[k * 3], p.lakes[k * 3 + 1]))
-                val path = Path()
-                for (k in 0 until p.line.size / 2) { val o = at(p.line[k * 2], p.line[k * 2 + 1]); if (k == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y) }
-                path.close()
-                drawPath(path, Violet.copy(alpha = .30f), style = Stroke(width = 11.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-                drawPath(path, Violet, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-                drawPath(path, Color(0xFFF1E4FF), style = Stroke(width = 1.1.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-                if (p.line.size >= 2) drawCircle(Color.White, 4.dp.toPx(), at(p.line[0], p.line[1]))   // the start
-            }
-            Column(Modifier.padding(10.dp).fillMaxWidth(.5f)) {
-                Text(Courses.specs[page].name, color = CardText, fontSize = 19.sp, fontWeight = FontWeight.Medium)
-                Text(look.line, color = CardMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp), lineHeight = 14.sp, maxLines = 2)
-                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    for (c in (pv?.chips ?: emptyList()).take(2)) Chip(c)
-                }
-                Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    for (c in (pv?.chips ?: emptyList()).drop(2).take(2)) Chip(c)
+            for (d in -1..1) {
+                val k = (page + d + count) % count
+                key(k) {
+                    Box(Modifier.fillMaxSize().graphicsLayer { translationX = slide.value + d * size.width }) {
+                        CourseCard(CourseCatalog.specs[k], pictures[CourseCatalog.specs[k].id], if (d == 0) length else 0)
+                    }
                 }
             }
+            Box(Modifier.fillMaxSize().border(1.dp, Violet.copy(alpha = .60f), CardShape))
         }
-        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("‹", color = CardText, fontSize = 24.sp, modifier = Modifier.clickable { go(-1) }.padding(horizontal = 10.dp))
+        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text("‹", color = CardText, fontSize = 24.sp, modifier = Modifier.clickable { go(-1) }.padding(horizontal = 14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 for (i in 0 until count) Box(Modifier.size(if (i == page) 8.dp else 6.dp).clip(RoundedCornerShape(4.dp)).background(if (i == page) Violet else CardMuted.copy(alpha = .45f)))
             }
-            Text("›", color = CardText, fontSize = 24.sp, modifier = Modifier.clickable { go(1) }.padding(horizontal = 10.dp))
+            Text("›", color = CardText, fontSize = 24.sp, modifier = Modifier.clickable { go(1) }.padding(horizontal = 14.dp))
+        }
+    }
+}
+
+/** One card: the picture, and over its darker foot the name, the line and what is on the course. */
+@Composable
+private fun CourseCard(c: CourseSpec, picture: ImageBitmap?, length: Int) {
+    Box(Modifier.fillMaxSize()) {
+        if (picture != null) Image(picture, contentDescription = c.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0x22000000), .38f to Color(0x00000000), .62f to Color(0x99060510), 1f to Color(0xE6060510))))
+        Text(if (c.laps > 1) "${c.laps} laps" else "one long run", color = CardText, fontSize = 11.sp,
+            modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).clip(RoundedCornerShape(8.dp)).background(Color(0x99060510)).padding(horizontal = 8.dp, vertical = 3.dp))
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp)) {
+            Text(c.name, color = CardText, fontSize = 19.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+            Text(c.line, color = CardMuted, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (length > 0) Chip(if (length >= 1000) "%.1f km".format(java.util.Locale.ROOT, length / 1000.0) else "$length m")
+                for (t in c.tags.take(3)) Chip(t)
+            }
         }
     }
 }
 
 @Composable
 private fun Chip(t: String) {
-    Text(t, color = CardText, fontSize = 10.sp, modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0x33FFFFFF)).padding(horizontal = 6.dp, vertical = 2.dp))
+    Text(t, color = CardText, fontSize = 10.sp, maxLines = 1, modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0x55402A66)).padding(horizontal = 6.dp, vertical = 2.dp))
 }
-

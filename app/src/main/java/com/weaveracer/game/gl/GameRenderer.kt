@@ -1,6 +1,6 @@
 /*
  * Weave Racer - gl/GameRenderer.kt
- * The OpenGL ES 3.0 renderer: terrain, the instanced forest with crown LOD and ghost trunks, the orbs (glass spheres,
+ * The OpenGL ES 3.0 renderer: the course's world (CourseRenderer: ground, rock, sky, water, marks), the instanced forest with crown LOD and ghost trunks, the orbs (glass spheres,
  * halos, the Ghost x-ray), gates, black holes, relics, sprites and the day gate's other world; hands the frame to PostFx;
  * the dynamic resolution scaler.
  */
@@ -32,10 +32,6 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
 
-/** The pod modes' fog is pushed out by the chase camera's distance plus this (m): where it starts, and where it is full (1.6.0, see GameRenderer.racePush). */
-private const val FOG_PUSH_NEAR = 16f   // (2.7.0: it was 6 and 10: the course ahead shows much further; tune with the frame rate in mind, the trees thin out at the same distance)
-private const val FOG_PUSH_FAR = 48f
-
 /**
  * Pure OpenGL ES 3.0 renderer. Everything the web build did with three.js and its post-processing
  * composer is drawn here: displaced ground, instanced forest with wet normal-mapped bark, fog,
@@ -45,9 +41,12 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private companion object {
         const val XRAY_ALPHA = 0.85f   // the alpha of the see-through copy of an orb during the Ghost (its strength: ghostXray)
         const val RIVAL_ORB_SIZE = .85     // a rival orb's radius (m): the Follow orb's sphere (.462) was made for a runner; at race speed a rival has to read from afar
-        const val RIVAL_ORB_LIFT = 1.4     // its centre over the surface (m): high enough that the lowest point of the bob still clears the ground (LIFT - BOB - radius > 0)
-        const val RIVAL_ORB_BOB = .36      // how far it rises and sinks (m): the Follow orb's own bob (Visuals.OrbSphere.FOLLOW_BOB .38), so it reads at race speed too
-        const val RIVAL_SEE = 150.0        // beyond this the rival is not drawn (m)
+        const val RIVAL_ORB_LIFT = .22     // its middle over the ball that touches the ground (m): it hovers a hand's breadth, square to the ground
+        const val RIVAL_ORB_BOB = .14      // how far it rises and sinks (m): never into the ground (LIFT - BOB > 0)
+        const val RIVAL_SEE = 320.0        // beyond this the rival is not drawn (m): on an open mountainside he is seen far down the way
+        /** Trees are drawn whole up to here (m), as far trees beyond (CourseRenderer). */
+        const val TREES_WHOLE = 88.0
+        const val FAR_PLANE = 1500f
         const val ORB_SLICES = 2      // a caught Follow orb slides apart into two: a green one to the left and a purple one to the right
         const val CROWN_NEAR_SUBDIVISIONS = 2     // same canopy detail as the web build, close to the runner
         const val CROWN_FAR_SUBDIVISIONS = 2      // same detail at every distance: avoids a visible LOD silhouette seam
@@ -60,7 +59,6 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         const val FRAME_NS = 16_666_667L
         private const val HOLE_N = 32   // the points round the day gate's hole (holeBox)
         const val MAX_PROPS = (SHADOW_RADIUS * 2 + 1) * (SHADOW_RADIUS * 2 + 1)
-        const val GROUND_STEP = 200f / 112f
         const val K_TRUNK = 0; const val K_SHADOW = 1; const val K_ROOT = 2; const val K_BRANCH = 3
         const val K_CROWN = 4; const val K_CROWN_FAR = 7   // slots 5 and 6 are unused
         const val K_TRUNK_1 = 8; const val K_TRUNK_2 = 9   // (10, 13 and 16 are left free: the third body of each kind)
@@ -112,7 +110,10 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private lateinit var cyl: Mesh; private lateinit var cone: Mesh; private lateinit var ico0: Mesh
     private lateinit var quad: Mesh
     private lateinit var torusA: Mesh; private lateinit var torusB: Mesh; private lateinit var torusC: Mesh
-    private var groundVao = 0; private var groundIndexCount = 0
+    private val course = CourseRenderer(context)
+    private val cf = CourseFrame()
+    /** On a course (a race, the free ride), not in the element viewer. */
+    private val onCourse get() = engine.sim.mode.pod && !Gallery.active
     private var barkTex = 0; private var barkN = 0; private var barkR = 0
     private var floorTex = 0; private var floorN = 0; private var floorR = 0
     private var glowLow = 0; private var glowSmooth = 0
@@ -136,6 +137,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private val pp = PostParams()
     private var animT = 0.0
     private var aspectRatio = 16f / 9f
+    private var fovNow = 0f
     private var lastCamX = 0.0; private var lastCamZ = 0.0
     /** Unit vector towards the key light (the sun between sunrise and sunset, the moon otherwise). Updated every frame. */
     private val moonDirV = run { val ml = sqrt(24f * 24f + 20f * 20f); floatArrayOf(0f, 24f / ml, -20f / ml) }
@@ -159,20 +161,6 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     // Wall-clock hours, refreshed once a second (the value only has minute resolution anyway).
     private var clockStamp = 0L; private var clockValue = 0.0
     private var fogFar = FOG_END.toFloat()
-    /**
-     * The fog is measured from the camera, and the pod modes' chase camera is [GameEngine.cameraBack] behind the orb, so the way ahead of
-     * the orb was that much shorter than on foot (1.6.0). The fog is pushed out by the camera's distance and a little more ([FOG_PUSH_NEAR] where it
-     * starts, [FOG_PUSH_FAR] where it is full), so the course and the trunks ahead of the orb show as far as they did to the runner, and a bit further.
-     */
-    private fun forkColour(level: com.weaveracer.game.sim.RouteLevel): FloatArray = when (level) {
-        com.weaveracer.game.sim.RouteLevel.HIGH -> Palette.forkHigh
-        com.weaveracer.game.sim.RouteLevel.LOW -> Palette.forkLow
-        com.weaveracer.game.sim.RouteLevel.COVERED -> Palette.forkCover
-    }
-
-    private fun racePush(near: Boolean): Float =
-        if (!engine.sim.mode.pod) 0f else engine.cameraBack.toFloat() + (if (near) FOG_PUSH_NEAR else FOG_PUSH_FAR)
-
     private class Sprites(val capacity: Int, val texture: () -> Int, val additive: Boolean, val fog: Boolean, val flat: Boolean = false) {
         val data: FloatBuffer = GlUtil.floatBuffer(capacity * 10)
         var count = 0
@@ -243,18 +231,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private val proj = FloatArray(16); private val view = FloatArray(16); private val vp = FloatArray(16)
     private val tmp = FloatArray(16); private val tmp2 = FloatArray(16); private val tg = FloatArray(16)
     private val tmpL = FloatArray(16); private val tmpM = FloatArray(16); private val parent = FloatArray(16)
-    // The open world (0.3.0): the meshes of the ridges, canyons and tubes near the player (built once each, freed far away), the water's
-    // disk, the tube's ring, the ramps and lakes handed to the ground shader (gathered again when the player has moved 20 m).
-    private val worldMeshes = HashMap<Any, Mesh>()
-    private var diskMesh: Mesh? = null
-    private var ringMesh: Mesh? = null
-    private var mouthRing: Mesh? = null
     private val identity = FloatArray(16).also { Matrix.setIdentityM(it, 0) }
-    private val rampU = FloatArray(64); private val lakeU = FloatArray(16); private val tubeU = FloatArray(16); private val chA = FloatArray(12); private val chB = FloatArray(12)
-    private val relA = FloatArray(ReliefPiece.MAX * 4); private val relB = FloatArray(ReliefPiece.MAX * 4); private var relEpoch = -1
-    private val crAmp = FloatArray(4); private val crK = FloatArray(4); private val crPh = FloatArray(4); private var crR0 = 0f
-    private val crF = FloatArray(PolarGround.MAX_FEATURES * 4); private var polarOn = 0f; private var crBank = 0f
-    private var featX = 1e9; private var featZ = 1e9
     private var lastNs = 0L
     /** True while the menu / pause screen is still and drawn at 30 fps. */
     private var idleCap = false
@@ -301,7 +278,6 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         portal.release(); skyProg = -1; emptyVao = 0
-        worldMeshes.clear(); diskMesh = null; ringMesh = null; mouthRing = null; featX = 1e9   // (a new GL context: the old buffers are gone with the old one)
         GlUtil.binaryDir = java.io.File(context.cacheDir, "programs")   // linked programs kept: no shader-compile hitch from the second start on (4.0.9)
         // (sources change with every update, so old programs pile up: past 300 files the folder is emptied and refilled)
         GlUtil.binaryDir?.listFiles()?.let { if (it.size > 300) it.forEach { f -> f.delete() } }
@@ -310,7 +286,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         feat = Features(Quality.LOW); appliedQuality = null
         val startDefs = feat.litDefines()
         litProg = GlUtil.program(Shaders.LIT_VS, Shaders.litFs(startDefs))
-        groundProg = GlUtil.program(Shaders.GROUND_VS, Shaders.litFs(startDefs))
+        groundProg = GlUtil.program(CourseShaders.VIEWER_VS, Shaders.litFs(startDefs))
+        course.create(); course.tier(startDefs)
         shadow = null; shadowProg = 0
         spriteProg = GlUtil.program(Shaders.SPRITE_VS, Shaders.SPRITE_FS)
         orbProg = GlUtil.programOrNull(Shaders.ORB_VS, Shaders.ORB_FS)
@@ -335,18 +312,6 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         cyl = Mesh(Geo.cylinder(.5f, .5f, 1f, 8, 1), 4); cone = Mesh(Geo.cylinder(0f, .5f, 1f, 5, 1), 4)
         ico0 = Mesh(Geo.icosphere(0), 4); quad = Mesh(Geo.quadXY(), 4)
         torusA = Mesh(Geo.torus(2.4f, Visuals.GateRing.TORUS_TUBE.toFloat(), 8, 40), GATE_MAX); torusB = Mesh(Geo.torus(1.5f, .08f, 6, 28), 4); torusC = Mesh(Geo.torus(.8f, .1f, 6, 24), 4)
-
-        val (gp, gi) = Geo.groundGrid()
-        val vao = IntArray(1); val vb = IntArray(2)
-        GL.glGenVertexArrays(1, vao, 0); GL.glGenBuffers(2, vb, 0)
-        GL.glBindVertexArray(vao[0]); groundVao = vao[0]
-        val fb = GlUtil.floatBuffer(gp.size); fb.put(gp).position(0)
-        GL.glBindBuffer(GL.GL_ARRAY_BUFFER, vb[0]); GL.glBufferData(GL.GL_ARRAY_BUFFER, gp.size * 4, fb, GL.GL_STATIC_DRAW)
-        GL.glEnableVertexAttribArray(0); GL.glVertexAttribPointer(0, 2, GL.GL_FLOAT, false, 8, 0)
-        val ib = java.nio.ByteBuffer.allocateDirect(gi.size * 2).order(java.nio.ByteOrder.nativeOrder()).asShortBuffer()
-        ib.put(gi).position(0); groundIndexCount = gi.size
-        GL.glBindBuffer(GL.GL_ELEMENT_ARRAY_BUFFER, vb[1]); GL.glBufferData(GL.GL_ELEMENT_ARRAY_BUFFER, gi.size * 2, ib, GL.GL_STATIC_DRAW)
-        GL.glBindVertexArray(0)
 
         // One compact three-species atlas: the same three texture units and one material batch as before.
         // Each species occupies a padded 256x512 tile; no per-tree texture binds or extra draw calls.
@@ -386,7 +351,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     override fun onSurfaceChanged(gl: GL10?, w: Int, h: Int) {
         GL.glViewport(0, 0, w, h)
         aspectRatio = w.toFloat() / max(1, h)
-        Matrix.perspectiveM(proj, 0, FOV, w.toFloat() / max(1, h), 0.1f, 220f)
+        fovNow = 0f   // (made anew in draw, with the camera's own angle)
         post.resize(w, h, scaler.density / surfaceDensity)
     }
 
@@ -475,11 +440,9 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 engine.gates.all { hypot(x - it.x, z - it.z) > GATE_CLEARING } &&
                 engine.dayGates.all { hypot(x - it.x, z - it.z) > DAYGATE_CLEARING } &&
                 holes.all { hypot(x - it.x, z - it.z) > HOLE_CLEARING })
-        for (t in treesAround(cx, cz, if (s.mode == GameMode.RIDE) RIDE_TREES else levelOf(s.difficulty).treeGap, SHADOW_RADIUS, skipInner = RADIUS)) {
+        if (!s.mode.pod) for (t in treesAround(cx, cz, levelOf(s.difficulty).treeGap, SHADOW_RADIUS, skipInner = RADIUS)) {   // (a course's own trees are all in the window)
             if (abs(floor(t.x / CELL).toInt() - cx) <= RADIUS && abs(floor(t.z / CELL).toInt() - cz) <= RADIUS) continue   // inside the window: already a real tree (or removed on purpose)
             if (!open(t.x, t.z)) continue
-            if (s.mode == GameMode.RACE && !raceKeeps(t)) continue   // (the Race course's corridor: no shadow from a trunk that is not there)
-            if (s.mode.pod && !World.keeps(t)) continue           // (nor from one the open world has cleared)
             ring += cache.getOrPut(t.id) { treeProp(t) }; alive += t.id
         }
         cache.keys.retainAll(alive)
@@ -611,7 +574,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // Ambient fill prevents crushed shadows without flattening the directional sunlight.
         hemi = .48f + k * .19f + tw * .045f + dl * .08f + red * 1.4f
         // Fog starts later by day, so the distant lights stay readable.
-        fogNear = 8f + k * 3.5f + Gallery.fogPush + racePush(true)   // (the element viewer: the fog starts behind the element, see Gallery.fogPush)
+        fogNear = 8f + k * 3.5f + Gallery.fogPush   // (the element viewer: the fog starts behind the element, see Gallery.fogPush)
     }
 
     /** How long the glass panels have been exactly where they are (they are the one thing the UI animates behind the 3D picture). */
@@ -633,6 +596,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val e = engine; val s = e.sim; val cam = e.camera
         trackGlass(dt)
         pp.idle = idleCap
+        if (onCourse) course.show(RaceTrack.world)
         if (builtVersion != e.worldVersion) { rebuildProps(); builtVersion = e.worldVersion }
         syncCleared(s)
         animT += dt
@@ -640,7 +604,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val tune = e.settings.fx
         pp.tune = tune
         pp.sharpen = feat.sharpen * tune.sharp
-        fogFar = (FOG_END * feat.fogFarScale).toFloat() + Gallery.fogPush + racePush(false)
+        fogFar = (FOG_END * feat.fogFarScale).toFloat() + Gallery.fogPush
         shadowActive = shadow != null && feat.shadows && tune.shadows > 0.01f
         if (post.depthFailed && qualityCap.ordinal > Quality.MEDIUM.ordinal) qualityCap = Quality.MEDIUM
         val wantQ = Quality.values()[minOf(e.settings.quality.ordinal, qualityCap.ordinal)]
@@ -696,20 +660,11 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // Volumetric shafts remain visible, but never overpower the forest itself.
         pp.shaftScale = 1.22f - .18f * k + .16f * tw
         red = e.redMix.toFloat(); lights = 1f - e.dieRef.toFloat()
-        // The open world (0.3.0): in a ridge's tunnel the sun and the sky do not reach in (only the lamp lights it); under a lake's
-        // water, in its tube, the fog is the water's blue and close.
-        val tk = e.tunnelK.toFloat()
-        if (tk > .001f) { lights *= 1f - .85f * tk; hemi *= 1f - .6f * tk; pp.shaftScale *= 1f - tk }
-        if (World.courseMode) {   // each course its own air: green wood, warm sand, cold slate, red dust
-            val m = moods[RaceTrack.index.coerceIn(0, 3)]
-            fog = FloatArray(3) { fog[it] * m[it] }; sky = FloatArray(3) { sky[it] * m[it] }
-        }
-        val wk = e.underwaterK.toFloat()
-        if (wk > .001f) {
-            fog = Palette.mix(fog, Palette.deep, wk); sky = Palette.mix(sky, Palette.deep, wk)
-            fogNear += (1.5f - fogNear) * wk; fogFar += (26f - fogFar) * wk
-        }
+        // A course has its own air, light and reach (its LookSpec), under the same sun and the same hour.
+        if (onCourse) courseSky(k, tw, e)
 
+        val fovWant = if (onCourse) cam.fov.toFloat() else FOV
+        if (abs(fovWant - fovNow) > 0.01f) { fovNow = fovWant; Matrix.perspectiveM(proj, 0, fovWant, aspectRatio, if (onCourse) 0.18f else 0.1f, if (onCourse) FAR_PLANE else 220f) }
         // Camera: lookAt, then the same local pitch / yaw / roll nudges three.js applied.
         Matrix.setLookAtM(view, 0, cam.ex.toFloat(), cam.ey.toFloat(), cam.ez.toFloat(), cam.tx.toFloat(), cam.ty.toFloat(), cam.tz.toFloat(), cam.upX.toFloat(), cam.upY.toFloat(), cam.upZ.toFloat())
         Matrix.setIdentityM(tmp, 0)
@@ -736,8 +691,8 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         pp.camX = cam.ex.toFloat(); pp.camY = cam.ey.toFloat(); pp.camZ = cam.ez.toFloat()
         // Bloom picks up lights, not the day sky: the threshold rises with the brightness of the fog.
         pp.bloomThreshold = max(feat.bloomThreshold, (.2126f * fog[0] + .7152f * fog[1] + .0722f * fog[2]) * 1.45f + .18f)
-        pp.near = .1f; pp.far = 220f; pp.aspect = aspectRatio
-        pp.tanHalf = tan(Math.toRadians(FOV / 2.0)).toFloat()
+        pp.near = if (onCourse) .18f else .1f; pp.far = if (onCourse) FAR_PLANE else 220f; pp.aspect = aspectRatio
+        pp.tanHalf = tan(Math.toRadians(fovNow / 2.0)).toFloat()
         System.arraycopy(moonDirV, 0, pp.moonDir, 0, 3)
         val shaftK = .95f - .10f * k
         pp.moonCol[0] = moonCol[0] * moonI * shaftK; pp.moonCol[1] = moonCol[1] * moonI * shaftK; pp.moonCol[2] = moonCol[2] * moonI * shaftK
@@ -745,7 +700,9 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         lastCamX = cam.ex; lastCamZ = cam.ez
         // Motion blur grows smoothly with the runner's speed (nothing when walking, a light radial smear at a sprint).
         val sp01 = ((camSpeed - 3.0) / 15.0).coerceIn(0.0, 1.0)
-        pp.motion = (sp01 * sp01 * feat.motionBlurMax * pp.tune.motion).toFloat()
+        // On a course the way ahead stays sharp: no depth of field, and only a trace of smear at a real rush.
+        val rush = if (onCourse) ((camSpeed - 34.0) / 40.0).coerceIn(0.0, 1.0) * .45 else sp01 * sp01
+        pp.motion = (rush * feat.motionBlurMax * pp.tune.motion).toFloat(); pp.dofScale = if (onCourse) 0f else 1f
 
         updateLocalLights(s, e, cam)
 
@@ -813,21 +770,12 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             // Trees are culled beyond FOG_END + 8. They thin out only inside the fully fogged band: from the distance where the fog is
             // full (the dissolve used to start at FOG_END - 6, where the fog is still partial, so its holes showed as dark dots), at
             // least over the last 3 m.
-            val fadeEnd = (FOG_END + 8).toFloat() + Gallery.fogPush + racePush(false)
-            GL.glUniform2f(loc(p, "uTreeFade"), min(fogFar, fadeEnd - 3f), fadeEnd)
+            val fadeEnd = if (onCourse) TREES_WHOLE.toFloat() else (FOG_END + 8).toFloat() + Gallery.fogPush
+            GL.glUniform2f(loc(p, "uTreeFade"), if (onCourse) fadeEnd - 9f else min(fogFar, fadeEnd - 3f), fadeEnd)
+            u1(p, "uTreeVeil", if (onCourse) 0f else 1f)
+            if (onCourse) { val lf = course.leaf; GL.glUniform4f(loc(p, "uLeaf"), lf[0], lf[1], lf[2], .22f) } else GL.glUniform4f(loc(p, "uLeaf"), .14f, .308f, .098f, 1f)
             u3(p, "uSky", sky); u3(p, "uGroundC", groundC); u1(p, "uHemi", hemi)
             u3(p, "uMoonDir", moonDirV[0], moonDirV[1], moonDirV[2])
-            CaveLight.update()
-            GL.glUniform4fv(loc(p, "uCaveC"), 1, CaveLight.bound, 0)
-            GL.glUniform1i(loc(p, "uCaveN"), CaveLight.count)
-            GL.glUniform4fv(loc(p, "uWater[0]"), 4, lakeU, 0)
-            GL.glUniform4fv(loc(p, "uWaterDir[0]"), 4, tubeU, 0)
-            GL.glUniform2f(loc(p, "uLakeShape"), World.lakeDepth.toFloat(), World.tubeBendAmp.toFloat())
-            GL.glUniform1f(loc(p, "uPipeCut"), 0f)
-            GL.glUniform4fv(loc(p, "uCaveA[0]"), CaveLight.SEGS, CaveLight.a, 0)
-            GL.glUniform4fv(loc(p, "uCaveB[0]"), CaveLight.SEGS, CaveLight.b, 0)
-            GL.glUniform4fv(loc(p, "uHoleA[0]"), 3, CaveLight.holeA, 0)
-            GL.glUniform4fv(loc(p, "uHoleB[0]"), 3, CaveLight.holeB, 0)
             u3(p, "uMoon", moonCol[0] * moonI, moonCol[1] * moonI, moonCol[2] * moonI)
             u3(p, "uLampPos", e.lampX.toFloat(), e.lampY.toFloat(), e.lampZ.toFloat()); u3(p, "uLampCol", Palette.lamp); u1(p, "uLampI", e.lampIntensity.toFloat() * lampDay); u1(p, "uLampSoft", feat.lampSoft)
             // Local lights (the nearest pickups) and the trunks that can block them were prepared once for this frame.
@@ -851,41 +799,16 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         var holeX = 0f; var holeZ = 0f; var holeR = 0f; var holeMode = 0f
         var lensU = .5f; var lensV = .5f; var lensM = 0f
         fun ground() {
-            // Ground: snapped to its own vertex lattice so the displaced terrain never shimmers.
+            if (onCourse) { course.drawSolid(cf, RaceTrack.world); GL.glUseProgram(litProg); return }
+            // the element viewer: the forest floor round the element, with the day gate's hole
+            val floor = Footing.terrain ?: return
             scene(groundProg)
             GL.glUniform4f(loc(groundProg, "uHole"), holeX, holeZ, holeR, holeMode)
             GL.glUniform3f(loc(groundProg, "uHoleLens"), lensU, lensV, lensM)
             GL.glUniform2f(loc(groundProg, "uScreen"), post.targetW.toFloat(), post.targetH.toFloat())
-            val gx = Math.round(s.x / GROUND_STEP) * GROUND_STEP; val gz = Math.round(s.z / GROUND_STEP) * GROUND_STEP
-            GL.glUniform2f(loc(groundProg, "uOff"), gx, gz)
-            worldUniforms(s)
-            GL.glUniform4fv(loc(groundProg, "uRamp[0]"), 16, rampU, 0)
-            GL.glUniform4fv(loc(groundProg, "uLake[0]"), 4, lakeU, 0)
-            GL.glUniform4fv(loc(groundProg, "uTube[0]"), 4, tubeU, 0)
-            GL.glUniform2f(loc(groundProg, "uLakeShape"), World.lakeDepth.toFloat(), World.tubeBendAmp.toFloat())
-            chA.fill(0f); chB.fill(0f)
-            var ch = 0
-            for (br in Bridges.all) if (!br.cross && ch < 3) {
-                chA[ch * 4] = br.x.toFloat(); chA[ch * 4 + 1] = br.z.toFloat(); chA[ch * 4 + 2] = br.dx.toFloat(); chA[ch * 4 + 3] = br.dz.toFloat()
-                chB[ch * 4] = br.len.toFloat(); chB[ch * 4 + 1] = br.bend.toFloat(); chB[ch * 4 + 2] = br.wave.toFloat(); chB[ch * 4 + 3] = br.depth.toFloat()
-                ch++
-            }
-            GL.glUniform4fv(loc(groundProg, "uChA[0]"), 3, chA, 0)
-            GL.glUniform4fv(loc(groundProg, "uChB[0]"), 3, chB, 0)
-            GL.glUniform1f(loc(groundProg, "uCourseOn"), if (World.courseMode) 1f else 0f)   // the course's own hills and gorges (ReliefPiece)
-            GL.glUniform4fv(loc(groundProg, "uRelA[0]"), ReliefPiece.MAX, relA, 0)
-            GL.glUniform4fv(loc(groundProg, "uRelB[0]"), ReliefPiece.MAX, relB, 0)
-            GL.glUniform1f(loc(groundProg, "uPolarOn"), polarOn)   // a curved course: its hills and gorges follow the curve (PolarGround)
-            GL.glUniform4f(loc(groundProg, "uCrAmp"), crAmp[0], crAmp[1], crAmp[2], crAmp[3])
-            GL.glUniform4f(loc(groundProg, "uCrK"), crK[0], crK[1], crK[2], crK[3])
-            GL.glUniform4f(loc(groundProg, "uCrPh"), crPh[0], crPh[1], crPh[2], crPh[3])
-            GL.glUniform1f(loc(groundProg, "uCrR0"), crR0); GL.glUniform1f(loc(groundProg, "uCrBank"), crBank)
-            GL.glUniform4fv(loc(groundProg, "uCrF[0]"), PolarGround.MAX_FEATURES, crF, 0)
-            material(groundProg, courseGround(), mode = 3, rough = .95f, maps = true, ns = .5f)
+            material(groundProg, Palette.ground, mode = 3, rough = .95f, maps = true, ns = .5f)
             bindMaps(floorTex, floorN, floorR)
-            GL.glBindVertexArray(groundVao)
-            GL.glDrawElements(GL.GL_TRIANGLES, groundIndexCount, GL.GL_UNSIGNED_SHORT, 0)   // the whole ground (chunk culling dropped: it let the gate rings show through)
-            GL.glBindVertexArray(0)
+            course.drawViewerGround(cf, groundProg, floor)
         }
         fun forest() {
             if (!Gallery.shows("trees")) return   // (the element viewer: only the layers of the element on show)
@@ -925,7 +848,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             }
             // Joined canopy lobes are closed surfaces; back-face culling avoids drawing their hidden sides.
             GL.glEnable(GL.GL_CULL_FACE); GL.glCullFace(GL.GL_BACK)
-            material(litProg, Palette.crown, mode = 5, rough = .9f)
+            material(litProg, if (onCourse) course.crown else Palette.crown, mode = 5, rough = .9f)
             CROWN_KINDS.forEach { kind -> meshes[kind].draw(bufs[kind], counts[kind]) }
             CROWN_FAR_KINDS.forEach { kind -> meshes[kind].draw(bufs[kind], counts[kind]) }
             if (sway) setSway(litProg, 0f, 0f, 0f)    // everything drawn after the trees stays put
@@ -1019,10 +942,10 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val clear = if (post.linear) fog else Palette.encodeSrgb(fog)
         GL.glClearColor(clear[0], clear[1], clear[2], 1f)
         GL.glClear(GL.GL_COLOR_BUFFER_BIT or GL.GL_DEPTH_BUFFER_BIT)
+        fillFrame(e, cam)
         if (portalOn) { GL.glActiveTexture(GL.GL_TEXTURE6); GL.glBindTexture(GL.GL_TEXTURE_2D, portal.tex); GL.glActiveTexture(GL.GL_TEXTURE0) }
         // Trunks and crowns first, so the ground is shaded only where it shows (ghost trees are blended, they need the ground under them).
         if (e.ghostK > 0) { ground(); forest() } else { forest(); ground(); GL.glUseProgram(litProg) }   // the code that follows (landmarks, black holes, spores) expects litProg bound, not the ground's
-        drawWorldRock(s)
         drawLandmarks(s, e)
         drawBlackHoles(s)
         drawWarpSpores(s)
@@ -1036,7 +959,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             GL.glDepthMask(true); GL.glDisable(GL.GL_BLEND)
         }
 
-        drawWorldGlass(s)
+        if (onCourse) { course.drawClear(cf, RaceTrack.world); GL.glUseProgram(litProg) }
         beginSprites()
         for (b in spriteBatches) drawSprites(b)
         orbHaloXray(e)
@@ -1287,7 +1210,29 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             localLightColors[offset + 3] = lightRadius
             pickOccluders(index + slot0, s.elapsed, px, pz, cam.ex, cam.ez)
         }
+        if (onCourse) crystalLights(cam)
         pickOccluders(4, s.elapsed, e.lampX, e.lampZ, cam.ex, cam.ez)
+    }
+
+    /** On a course the light slots go to the nearest crystals (and fade in and out by distance, so none pops). */
+    private fun crystalLights(cam: CameraPose) {
+        val glows = RaceTrack.world.placed.glows; val n = if (feat.rank >= 2) 4 else if (feat.rank >= 1) 2 else 1
+        java.util.Arrays.fill(litD2, 1e18); java.util.Arrays.fill(litIdx, -1)
+        // looked for ahead of the camera, where they are seen
+        val ax = cam.ex + camFwdX * 14; val az = cam.ez + camFwdZ * 14
+        for (i in glows.indices) {
+            val g = glows[i]; val dx = g.x - ax; val dy = g.y - cam.ey; val dz = g.z - az; val d2 = dx * dx + dy * dy + dz * dz
+            if (d2 > 62.0 * 62.0 || d2 >= litD2[n - 1]) continue
+            var k = n - 1; while (k > 0 && litD2[k - 1] > d2) { litD2[k] = litD2[k - 1]; litIdx[k] = litIdx[k - 1]; k-- }
+            litD2[k] = d2; litIdx[k] = i
+        }
+        val far = if (litIdx[n - 1] >= 0) sqrt(litD2[n - 1]) else 62.0
+        for (k in 0 until n) {
+            if (litIdx[k] < 0) continue
+            val g = glows[litIdx[k]]; val fade = (1.0 - sqrt(litD2[k]) / (far + 6.0)).coerceIn(0.0, 1.0)
+            localLightPositions[k * 4] = g.x.toFloat(); localLightPositions[k * 4 + 1] = g.y.toFloat(); localLightPositions[k * 4 + 2] = g.z.toFloat(); localLightPositions[k * 4 + 3] = (2.6 * min(1.0, fade * 3.0)).toFloat()
+            for (c in 0..2) localLightColors[k * 4 + c] = course.crystal[c]; localLightColors[k * 4 + 3] = g.reach.toFloat() * 1.5f
+        }
     }
 
     private fun clockHours(): Double {
@@ -1324,7 +1269,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         while (true) {
             val defs = f.litDefines()
             val lp = GlUtil.programOrNull(Shaders.LIT_VS, Shaders.litFs(defs))
-            val gp = if (lp != 0) GlUtil.programOrNull(Shaders.GROUND_VS, Shaders.litFs(defs)) else 0
+            val gp = if (lp != 0) GlUtil.programOrNull(CourseShaders.VIEWER_VS, Shaders.litFs(defs)) else 0
             var sm: ShadowMap? = null; var sp = 0
             var ok = lp != 0 && gp != 0
             if (ok && f.shadows) {
@@ -1337,6 +1282,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 if (shadowProg != 0) GL.glDeleteProgram(shadowProg)
                 shadow?.release()
                 litProg = lp; groundProg = gp; shadowProg = sp; shadow = sm; feat = f
+                course.tier(defs)
                 shadowValid = false   // a fresh (empty) shadow map must be drawn before it is used
                 break
             }
@@ -1398,11 +1344,12 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         // (SUN_GAP_FN in Shaders.kt), the same for ground, trunks and the beams. The map only holds the solid parts.
         // Shadows (and so the light beams) do not follow the wind: the light stays fixed.
         GL.glUniform3f(loc(shadowProg, "uSway"), 0f, 0f, 0f)
-        // the cave's roof and the bridges cast real shadows (their vertices are in world space: no distance shrinking for them)
-        GL.glUniform2f(loc(shadowProg, "uFade"), 1e8f, 2e8f)
-        if (com.weaveracer.game.sim.Cave.active) worldMeshes[com.weaveracer.game.sim.Cave.hill]?.drawOne(identity)
-        for (br in Bridges.all) worldMeshes[br]?.drawOne(identity)
-        GL.glUniform2f(loc(shadowProg, "uFade"), SHADOW_FADE_START, SHADOW_FADE_END)
+        // the rock casts real shadows: a cave's roof, a bridge, a loop (their vertices are in world space: no distance shrinking for them)
+        if (onCourse) {
+            GL.glUniform2f(loc(shadowProg, "uFade"), 1e8f, 2e8f)
+            course.castShadows(cam.ex, cam.ez, ext + 30f)
+            GL.glUniform2f(loc(shadowProg, "uFade"), SHADOW_FADE_START, SHADOW_FADE_END)
+        }
         for (i in BODY_KINDS.indices) {
             val kind = BODY_KINDS[i]
             shadowTreeBodies[i]?.draw(bufs[kind], shadowCounts[kind])
@@ -1422,20 +1369,6 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         val d2 = distSq(x, y, z)
         return if (d2 < 20.0 * 20.0) orb else if (d2 < 55.0 * 55.0) orbMid else orbLo
     }
-
-    /** Each course its own ground and rock: a tint over the palette's (Forest mossy, Wave sandy, Gorge slate, Canyon red). */
-    private val tints = arrayOf(floatArrayOf(.90f, 1.08f, .88f), floatArrayOf(1.14f, 1.04f, .82f), floatArrayOf(.88f, .95f, 1.12f), floatArrayOf(1.22f, .90f, .74f))
-    private val tinted = Palette.ground.copyOf()
-    private fun courseGround(): FloatArray {
-        if (!World.courseMode) return Palette.ground
-        val t = tints[RaceTrack.index.coerceIn(0, 3)]
-        for (i in tinted.indices) tinted[i] = Palette.ground[i] * (if (i < 3) t[i] else 1f)
-        return tinted
-    }
-
-    private val moods = arrayOf(floatArrayOf(.85f, 1.12f, .92f), floatArrayOf(1.18f, 1.06f, .84f), floatArrayOf(.80f, .92f, 1.18f), floatArrayOf(1.30f, .94f, .76f))
-
-    private data class FarBridge(val bridge: Bridge)
 
     private fun uploadOne(mesh: Mesh, m: FloatArray) {
         mesh.drawOne(m)
@@ -1657,16 +1590,16 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             // my own orb: the camera is behind it (the same look, my colour from the settings, or from the start list in a race with friends)
             u3(p, "uColor", keepHue(Palette.orbChoices[e.myOrbColour.mod(Palette.orbChoices.size)])); u3(p, "uVeil", keepHue(Palette.followVeil))
             u1(p, "uInk", 1f); u1(p, "uFade", fadeMul)
-            val oy = ownOrbY(e)
-            podOrb(sim.x, oy, sim.z, sim.heading, RIVAL_ORB_SIZE * (if (sim.race.turbo > 0) 1.2 else 1.0), orbCatchSpread(sim),
+            orbCentre(sim, e.myOrbColour + 101)
+            podOrb(oc[0], oc[1], oc[2], sim.heading, RIVAL_ORB_SIZE * (if (sim.race.turbo > 0) 1.2 else 1.0), orbCatchSpread(sim),
                 Palette.orbChoices[e.myOrbColour.mod(Palette.orbChoices.size)], 1f)
         }
         if (rivals) for (rv in sim.rivals) {
             if (hypot(rv.x - sim.x, rv.z - sim.z) > RIVAL_SEE) continue
             // the Follow orb's own look in the rival's colour: glass, lemon ripples, black ink; boosting it swells; one that is out is faint
             // (one that has just been hit slides apart like a caught Follow orb)
-            val oy = rivalOrbY(rv)
-            podOrb(rv.x, oy, rv.z, rv.heading, RIVAL_ORB_SIZE * (if (rv.race.turbo > 0) 1.2 else 1.0), podSlide(rv.caughtT), rivalColour(rv), if (rv.out) .3f else 1f)
+            orbCentre(rv, rv.spec.slot * 77 + 5)
+            podOrb(oc[0], oc[1], oc[2], rv.heading, RIVAL_ORB_SIZE * (if (rv.race.turbo > 0) 1.2 else 1.0), podSlide(rv.caughtT), rivalColour(rv), if (rv.out) .3f else 1f)
         }
         u1(p, "uFade", fadeMul); u1(p, "uInk", 0f)
         GL.glDisable(GL.GL_CULL_FACE); GL.glDepthMask(true); GL.glDisable(GL.GL_BLEND)
@@ -1850,7 +1783,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         counts.fill(0)
         val fwx = cam.tx - cam.ex; val fwz = cam.tz - cam.ez
         val fl = hypot(fwx, fwz).coerceAtLeast(1e-6)
-        val reach = FOG_END + 8 + Gallery.fogPush + racePush(false)
+        val reach = if (onCourse) TREES_WHOLE else FOG_END + 8 + Gallery.fogPush
         frustumPlanes(vp, viewPlanes)
         for (b in depthBuckets) b.clear()
         for (p in props) {
@@ -1951,7 +1884,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         bForestLights.clear(); bPollenGlow.clear(); bPollenCore.clear(); bMist.clear(); bOrbHalo.clear(); bHoleGlow.clear(); bSnowGlow.clear()
         bRace.clear(); bRaceFlat.clear()
         val t = s.elapsed
-        if (s.mode.pod && !Gallery.active) { buildRace(s, e, t); buildWorldSprites(s, t) }
+        if (s.mode.pod && !Gallery.active) { buildRace(s, e, t) }
         // (the element viewer builds only the sprites of the layers on show; outside it every layer is on)
         if (Visuals.ForestLights.ON && Gallery.shows("lights")) buildForestLights(s, e, t)
         // Christmas: the falling snow is part of the air, the bulbs belong to the pines (so a single pine in the element viewer has them too)
@@ -1965,326 +1898,108 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         if (Visuals.Relic.ON && Gallery.shows("relics")) buildRelicSprites(s, e, t)
     }
 
-    // ---- the open world: the ground's features, the rock, the water, the tubes (0.3.0) ----
-    /** The ramps and lakes near the player for the ground shader (the same as World's: the ground there has the same shape). */
-    private fun worldUniforms(s: Simulation) {
-        if (relEpoch != RaceTrack.epoch) {   // (a new course: its pieces of ground, and everything the near features were)
-            relEpoch = RaceTrack.epoch; featX = 1e9
-            relA.fill(0f); relB.fill(0f)
-            for ((i, p) in RaceTrack.course.reliefs.withIndex()) {
-                relA[i * 4] = p.x.toFloat(); relA[i * 4 + 1] = p.z.toFloat(); relA[i * 4 + 2] = p.dx.toFloat(); relA[i * 4 + 3] = p.dz.toFloat()
-                relB[i * 4] = p.half.toFloat(); relB[i * 4 + 1] = p.height.toFloat(); relB[i * 4 + 2] = if (p.gorge) 1f else 0f
-            }
-            crAmp.fill(0f); crK.fill(0f); crPh.fill(0f); crF.fill(0f)
-            for (i in 0 until PolarGround.MAX_FEATURES) crF[i * 4 + 3] = -1f
-            val pol = RaceTrack.course.polar
-            polarOn = if (pol != null) 1f else 0f; crBank = pol?.bank?.toFloat() ?: 0f
-            if (pol != null) {
-                for ((i, h) in pol.harm.withIndex()) { if (i >= 4) break; crAmp[i] = h.amp.toFloat(); crK[i] = h.k.toFloat(); crPh[i] = h.phase.toFloat() }
-                crR0 = pol.r0.toFloat()
-                for ((i, f) in RaceTrack.course.polarRelief.withIndex()) {
-                    if (i >= PolarGround.MAX_FEATURES) break
-                    crF[i * 4] = f.center.toFloat(); crF[i * 4 + 1] = f.half.toFloat(); crF[i * 4 + 2] = f.height.toFloat(); crF[i * 4 + 3] = if (f.joined) 2f else if (f.gorge) 1f else (f.off / 100.0).toFloat()
-                }
-            }
+    // ---- the race ----
+    /** The light and the air of a course: its own colours by day, sunk to night with the hour ([k] 0 night .. 1 day, [tw] twilight); under rock and water their own. */
+    private var airLight = FloatArray(3)
+    private fun courseSky(k: Float, tw: Float, e: GameEngine) {
+        val look = RaceTrack.world.spec.look
+        val lit = .055f + .60f * k * k * (3f - 2f * k) + .10f * tw
+        val hz = Palette.linear(look.horizon); val sk = Palette.linear(look.sky); val sun = Palette.linear(look.sun)
+        val nightF = floatArrayOf(.012f, .018f, .040f); val warm = floatArrayOf(.95f, .34f, .20f)
+        fog = FloatArray(3) { hz[it] * lit * (1f - .45f * tw) + nightF[it] * (1f - k) + warm[it] * tw * .16f }
+        val grey = .21f * sk[0] + .72f * sk[1] + .07f * sk[2]
+        sky = FloatArray(3) { sk[it] * (lit * 1.05f) + nightF[it] * .7f * (1f - k) + warm[it] * tw * .03f }
+        groundC = FloatArray(3) { (hz[it] * .35f + Palette.linear(look.ground)[it] * .55f) * lit * 1.0f + nightF[it] * 1.3f * (1f - k) }
+        // what the open sky throws into a shade is paler than the sky itself (snow in the shade is blue, not ink)
+        airLight = FloatArray(3) { (sk[it] * .55f + (grey * .72f + sun[it] * .10f) * .62f) * (lit * 1.12f) + nightF[it] * 2.6f * (1f - k) }
+        hemi = .95f + .25f * k
+        moonCol = FloatArray(3) { moonCol[it] * (.35f + .65f * sun[it]) }
+        moonI *= 1f + .35f * k
+        val d = e.rig.dark.toFloat()
+        fogNear = (look.fogNear * (.55 + .45 * k)).toFloat(); fogFar = (look.fogFar * (.62 + .38 * k)).toFloat()
+        // deep in a cave the air is the rock's: dark, and nearer
+        if (d > .001f) {
+            val rock = Palette.linear(look.rockDark); val glow = Palette.linear(look.crystal)
+            val deep = FloatArray(3) { rock[it] * .10f + glow[it] * .016f + .002f }
+            fog = Palette.mix(fog, deep, d); sky = Palette.mix(sky, deep, d * .6f); airLight = Palette.mix(airLight, deep, d * .6f)
+            fogNear += (26f - fogNear) * d; fogFar += (300f - fogFar) * d
+            pp.shaftScale *= 1f - d; lights *= 1f
         }
-        if (!s.mode.pod) { if (featX < 1e8) { rampU.fill(0f); lakeU.fill(0f); tubeU.fill(0f); featX = 1e9 }; return }
-        if (hypot(s.x - featX, s.z - featZ) < 20.0) return
-        featX = s.x; featZ = s.z
-        rampU.fill(0f); lakeU.fill(0f); tubeU.fill(0f)
-        for ((i, r) in World.rampsNear(s.x, s.z, 170.0, 16).withIndex()) {
-            rampU[i * 4] = r.x.toFloat(); rampU[i * 4 + 1] = r.z.toFloat(); rampU[i * 4 + 2] = r.dx.toFloat(); rampU[i * 4 + 3] = r.dz.toFloat()
-        }
-        for ((i, k) in World.lakesNear(s.x, s.z, 150.0, 4).withIndex()) {
-            lakeU[i * 4] = k.x.toFloat(); lakeU[i * 4 + 1] = k.z.toFloat(); lakeU[i * 4 + 2] = k.r.toFloat(); lakeU[i * 4 + 3] = k.level.toFloat()
-            tubeU[i * 4] = k.dx.toFloat(); tubeU[i * 4 + 1] = k.dz.toFloat(); tubeU[i * 4 + 2] = if (k.tube) 1f else 0f; tubeU[i * 4 + 3] = (k.tubeLen / 2).toFloat()
-        }
+        // the beams and the thresholds were made for a dark wood: in the open they would only wash the picture out
+        pp.shaftScale *= .40f; pp.bloomScale *= .92f; pp.exposureScale *= 1.02f
     }
 
-    private data class TubeMouth(val k: com.weaveracer.game.sim.Lake, val end: Int)
-
-    /** The ground-textured hills (the ridges', the lake tubes' ends) and canyon walls near the player (their meshes made the first time; those left far behind freed). */
-    private fun drawWorldRock(s: Simulation) {
-        if (!s.mode.pod || Gallery.active) return
-        val near = ArrayList<Any>()
-        for (rg in World.ridgesNear(s.x, s.z, 170.0)) near.add(rg.hill)
-        near.addAll(World.canyonsNear(s.x, s.z, 170.0))
-        for (k in World.lakesNear(s.x, s.z, 170.0, 4)) if (k.tube) { near.add(k); near.addAll(k.hills); near.add(TubeMouth(k, 0)); near.add(TubeMouth(k, 1)) }   // (the lake itself keeps its tube's glass mesh)
-        for (a in com.weaveracer.game.sim.Arches.current) {
-            val i = RaceTrack.indexAt(a.s)
-            val d = kotlin.math.hypot(s.x - RaceTrack.xs[i], s.z - RaceTrack.zs[i])
-            if (d < 160.0) near.add(a) else if (d < 340.0) near.add("far" to a)
-        }
-        if (com.weaveracer.game.sim.Cave.active) {   // two levels of detail, none far away
-            val i = RaceTrack.indexAt(com.weaveracer.game.sim.Cave.S0 + com.weaveracer.game.sim.Cave.LEN / 2)
-            val d = kotlin.math.hypot(s.x - RaceTrack.xs[i], s.z - RaceTrack.zs[i])
-            val h = com.weaveracer.game.sim.Cave.hill   // (keyed by the hill: each course its own mesh)
-            if (d < 150.0) near.add(h) else if (d < 320.0) near.add("far" to h)
-        }
-        for (br in Bridges.all) {
-            val d = kotlin.math.hypot(s.x - br.x, s.z - br.z)
-            if (d < 130.0) near.add(br) else if (d < 320.0) near.add(FarBridge(br))
-        }
-        val drop = worldMeshes.keys.filter { it !in near }
-        for (k in drop) worldMeshes.remove(k)?.release()
-        // 1.9.6: the hills and canyon walls are ground: the ground's own material and maps (their texture coordinates are the ground's, world x, z / 4.5)
-        material(litProg, courseGround(), mode = 3, rough = .95f, maps = true, ns = .5f)
-        bindMaps(floorTex, floorN, floorR)
-        for (f in near) {
-            if (f is Lake) continue
-            val m = worldMeshes.getOrPut(f) { Mesh(if (f is TubeMouth) WorldGeo.tubeMouth(f.k, f.end) else if (f is com.weaveracer.game.sim.Arch) WorldGeo.arch(f, false) else if (f is Pair<*, *> && f.second is com.weaveracer.game.sim.Arch) WorldGeo.arch(f.second as com.weaveracer.game.sim.Arch, true) else if (f is com.weaveracer.game.sim.CaveHill) WorldGeo.cave() else if (f is Pair<*, *>) WorldGeo.cave(true) else if (f is Bridge) WorldGeo.bridge(f) else if (f is FarBridge) WorldGeo.bridge(f.bridge, true) else if (f is Hill) WorldGeo.hill(f) else WorldGeo.canyon(f as Canyon), 1) }
-            uploadOne(m, identity)
-        }
+    /** This frame, for the course's shaders. */
+    private fun fillFrame(e: GameEngine, cam: CameraPose) {
+        val f = cf
+        System.arraycopy(vp, 0, f.vp, 0, 16); System.arraycopy(pp.invVp, 0, f.invVp, 0, 16); frustumPlanes(vp, f.planes)
+        f.camX = cam.ex.toFloat(); f.camY = cam.ey.toFloat(); f.camZ = cam.ez.toFloat(); f.time = (animT % 3600.0).toFloat(); f.encode = encode
+        f.fog = fog; f.sky = airLight; f.bounce = groundC; f.fogNear = fogNear; f.fogFar = fogFar; f.hemi = hemi; f.snow = if (xmas) 1f else 0f; f.lights = lights
+        val k = dayLevel.toFloat(); val dark = e.rig.dark.toFloat()
+        f.night = (1f - k * 2.2f).coerceIn(0f, 1f); f.cloud = .35f + .65f * k
+        for (i in 0..2) { f.sun[i] = moonCol[i] * moonI; f.sunDir[i] = moonDirV[i] }
+        f.zenith = FloatArray(3) { sky[it] * (.62f + .10f * k) }
+        f.sunGlow = FloatArray(3) { moonCol[it] * moonI * .050f * (1f - dark) }
+        f.pulse = sin(animT * 2.4).toFloat()
+        f.lamp[0] = e.lampX.toFloat(); f.lamp[1] = e.lampY.toFloat(); f.lamp[2] = e.lampZ.toFloat(); f.lampI = e.lampIntensity.toFloat() * lampDay; f.lampSoft = feat.lampSoft
+        f.localPos = localLightPositions; f.localColor = localLightColors
+        val sm = shadow
+        if (sm != null && shadowActive) { f.shadowTex = sm.tex[0]; f.shadowVp = sm.vp[0]; f.shadowTexel = 1f / sm.res; f.shadowK = min(1f, pp.tune.shadows) } else { f.shadowTex = 0; f.shadowVp = null }
+        f.detail = if (pp.lite >= 3) .45f else if (pp.lite >= 2) .65f else 1f
+        f.treeNear = TREES_WHOLE.toFloat() - 9f; f.treeFar = min(fogFar * .8f, if (pp.lite >= 2) 260f else 460f)
     }
 
-    /** The water of the lakes, the tubes' glass and rings (blended: after everything solid). */
-    private fun drawWorldGlass(s: Simulation) {
-        if (!s.mode.pod || Gallery.active) return
-        val lakes = World.lakesNear(s.x, s.z, 170.0, 4)
-        if (lakes.isEmpty()) return
-        val disk = diskMesh ?: Mesh(WorldGeo.disk(), 1).also { diskMesh = it }
-        val ring = ringMesh ?: Mesh(Geo.torus(1f, .012f, 8, 72), 1).also { ringMesh = it }
-        GL.glUseProgram(litProg)
-        // the rings first (solid metal), then the glass and the water over them
-        material(litProg, Palette.ringMetal, rough = .35f, metal = .7f)
-        if (s.race.tubeOn) GL.glUniform4f(loc(litProg, "uOrbClear"), s.x.toFloat(), (s.race.y + com.weaveracer.game.sim.Tube.LIFT).toFloat(), s.z.toFloat(), 1f)
-        for (k in lakes) if (k.tube) for (p in WorldGeo.tubeRings(k)) {
-            val (c, way, rt, up) = World.tubeFrame(k, p[0]); val sc = TUBE_R + .05
-            for (i in 0..2) { parent[i] = (rt[i] * sc).toFloat(); parent[4 + i] = (up[i] * sc).toFloat(); parent[8 + i] = way[i].toFloat(); parent[12 + i] = c[i].toFloat() }
-            parent[3] = 0f; parent[7] = 0f; parent[11] = 0f; parent[15] = 1f
-            uploadOne(ring, parent)
-        }
-        val blue = mouthRing ?: Mesh(Geo.torus(1f, .028f, 10, 96), 1).also { mouthRing = it }
-        material(litProg, Palette.raceLeft, mode = 2)
-        for (k in lakes) if (k.tube) for (u in doubleArrayOf(0.0, k.tubeLen)) {
-            val (c, way, rt, up) = World.tubeFrame(k, u); val sc = TUBE_R + .25
-            for (i in 0..2) { parent[i] = (rt[i] * sc).toFloat(); parent[4 + i] = (up[i] * sc).toFloat(); parent[8 + i] = (way[i] * sc * .5).toFloat(); parent[12 + i] = c[i].toFloat() }
-            parent[3] = 0f; parent[7] = 0f; parent[11] = 0f; parent[15] = 1f
-            uploadOne(blue, parent)
-        }
-        GL.glUniform4f(loc(litProg, "uOrbClear"), 0f, 0f, 0f, 0f)
-        GL.glEnable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA); GL.glDepthMask(false)
-        GL.glDisable(GL.GL_CULL_FACE)   // (2.2.0: the glass is seen from inside too)
-        material(litProg, Palette.glass, alpha = .16f, rough = .05f)
-        for (k in lakes) if (k.tube) worldMeshes[k]?.let { uploadOne(it, identity) } ?: uploadOne(Mesh(WorldGeo.tube(k), 1).also { worldMeshes[k] = it }, identity)
-        material(litProg, Palette.water, alpha = .82f, rough = .08f)
-        GL.glUniform1f(loc(litProg, "uPipeCut"), 1f)   // (the water is not drawn inside a tube)
-        for (k in lakes) {
-            Mat.compose(parent, 0, k.x, k.level, k.z, 0.0, 0.0, 0.0, Mat.XYZ, k.r, 1.0, k.r)
-            uploadOne(disk, parent)
-        }
-        GL.glUniform1f(loc(litProg, "uPipeCut"), 0f)
-        GL.glDepthMask(true); GL.glDisable(GL.GL_BLEND)
-    }
-
-    /**
-     * The open world's sprites: the waterfalls (streaks falling down a curtain, spray at its foot) over the ridges' mouths and down the
-     * canyons' walls, and a row of amber lights on each ramp's lip, so a ramp is seen in the mist before it is reached.
-     */
-    private fun buildWorldSprites(s: Simulation, t: Double) {
-        for (rg in World.ridgesNear(s.x, s.z, 150.0)) if (rg.falls) slopeFall(s, t, rg)
-        for (c in World.canyonsNear(s.x, s.z, 150.0)) for ((u, side) in c.falls) canyonFall(s, t, c, u, side)
-        for (r in World.rampsNear(s.x, s.z, 120.0, 16)) {
-            val lx = r.x + r.dx * RAMP_LEN; val lz = r.z + r.dz * RAMP_LEN
-            for (k in -2..2) {   // (1.9.6: the row spans the wider ramp: 3.6 m apart)
-                val px = lx + r.dz * k * (RAMP_HALF / 2.5) - r.dx * .3; val pz = lz - r.dx * k * (RAMP_HALF / 2.5) - r.dz * .3
-                val g = groundHeight(px, pz) + .25
-                bRace.add(px, g, pz, .9, .9, Palette.rampLight, .55 + .35 * sin(t * 6 + k), .25)
-            }
-        }
-    }
-
-    /**
-     * A waterfall down a hill's flank (1.5.0; it was a curtain hung over the tunnel's mouth): streaks run down the slope from the crown's
-     * shoulder to the foot, each column following the skin's own height, and the spray stands where the stream ends (the pod rides through it).
-     */
-    private fun slopeFall(s: Simulation, t: Double, rg: Ridge) {
-        val hl = rg.hill
-        val u0 = rg.fallU
-        if (hypot(hl.x + hl.dx * u0 - s.x, hl.z + hl.dz * u0 - s.z) > 140) return
-        val sd = rg.fallSide.toDouble()
-        val rx = hl.dz * sd; val rz = -hl.dx * sd           // across, towards the fall's side
-        val bTop = hl.flat + 1.0
-        val bFoot = hl.widthAt(u0) - 3.0
-        var col = 0
-        var d = -2.1
-        while (d <= 2.1) {
-            val u = u0 + d
-            for (k in 0 until 4) {
-                val p = (t * 0.2 + hash(col, 5, 91) + k * 0.25) % 1.0
-                val b = bTop + (bFoot - bTop) * p
-                val px = hl.x + hl.dx * u + rx * b; val pz = hl.z + hl.dz * u + rz * b
-                val y = WorldGeo.skinY(hl, u, b, px, pz) + 0.7
-                bRace.add(px, y, pz, .5, 1.5, Palette.fall, .34, y - groundHeight(px, pz))
-            }
-            d += .7; col++
-        }
-        for (k in 0 until 5) {
-            val u = u0 + (k - 2) * 1.2
-            val px = hl.x + hl.dx * u + rx * bFoot; val pz = hl.z + hl.dz * u + rz * bFoot
-            bRace.add(px, groundHeight(px, pz) + 1.0 + .4 * sin(t * 2 + k), pz, 4.5, 3.0, Palette.spray, .16)
-        }
-    }
-
-    /**
-     * A waterfall down a canyon wall's inner face (1.9.6: the wall is a bank now, a curtain hung straight down would float in front of it): streaks run down
-     * the face from its top to the floor, each column following the wall's own height, and the spray stands at its foot (the pod rides through it).
-     */
-    private fun canyonFall(s: Simulation, t: Double, c: Canyon, u0: Double, side: Int) {
-        val off0 = c.offset(u0)
-        if (hypot(c.x + c.dx * u0 + c.dz * off0 - s.x, c.z + c.dz * u0 - c.dx * off0 - s.z) > 140) return
-        val sd = side.toDouble()
-        var col = 0
-        var d = -2.1
-        while (d <= 2.1) {
-            val u = u0 + d
-            val off = c.offset(u)
-            for (k in 0 until 4) {
-                val p = (t * 0.2 + hash(col, 7, 91) + k * 0.25) % 1.0
-                val o = CANYON_FACE * (1.0 - p)                     // from the top of the face (p = 0) down to its foot
-                val lat = off + sd * (CANYON_HALF + o)
-                val px = c.x + c.dx * u + c.dz * lat; val pz = c.z + c.dz * u - c.dx * lat
-                val y = groundHeight(px, pz) + World.skinOver(World.canyonWall(o) * World.canyonEnd(u)) + 0.5
-                bRace.add(px - c.dz * sd * 0.3, y, pz + c.dx * sd * 0.3, .5, 1.5, Palette.fall, .34, y - groundHeight(px, pz))
-            }
-            d += .7; col++
-        }
-        for (k in 0 until 5) {
-            val u = u0 + (k - 2) * 1.2
-            val lat = c.offset(u) + sd * (CANYON_HALF + 0.6)
-            val px = c.x + c.dx * u + c.dz * lat; val pz = c.z + c.dz * u - c.dx * lat
-            bRace.add(px, groundHeight(px, pz) + 1.0 + .4 * sin(t * 2 + k), pz, 4.5, 3.0, Palette.spray, .16)
-        }
-    }
-
-    /** One waterfall curtain: centred at (x, z) on the ground, spread [half] m along (ax, az), falling from [h] m. */
-    private fun curtain(s: Simulation, t: Double, x: Double, z: Double, ax: Double, az: Double, half: Double, h: Double, seed: Int) {
-        if (hypot(x - s.x, z - s.z) > 140) return
-        val g = groundHeight(x, z)
-        var l = -half
-        var col = 0
-        while (l <= half) {
-            val px = x + ax * l; val pz = z + az * l
-            val ph = hash(seed, col, 77) * h
-            for (k in 0 until 4) {
-                val y = g + h - ((t * 9.0 + ph + k * h / 4) % h)
-                bRace.add(px, y, pz, .45, 1.9, Palette.fall, .32, y - g)
-            }
-            l += .7; col++
-        }
-        // the spray at its foot
-        for (k in 0 until 5) {
-            val px = x + ax * (k - 2) * half * .4; val pz = z + az * (k - 2) * half * .4
-            bRace.add(px, g + 1.0 + .4 * sin(t * 2 + k), pz, 4.5, 3.0, Palette.spray, .16)
-        }
-    }
-
-    // ---- the Race mode: the course and the pod (0.1.0) ----
-    /**
-     * The course as lights: a clear continuous edge glow on both sides (a running wave of brightness sweeps along it, ahead
-     * of the pod, so the speed is felt), the start line and the boost pads as glowing patches on the ground, and the pod itself: its two
-     * engines ahead (their exhaust glowing, orange and bigger while boosting), the crackling beam between them and the cables back to the cockpit.
-     */
+    /** The orbs' tails, the light where the way parts, the spray at the foot of a fall. (The way itself, its edges and its marks are the ground's: CourseRenderer.) */
     private fun buildRace(s: Simulation, e: GameEngine, t: Double) {
-        val tr = RaceTrack
-        val r = s.race
-        val here = tr.along[r.index]
-        val course = s.mode == GameMode.RACE   // (the free ride has no course: no edge lights, start line or pads)
-        // the course's edge: one faint, continuous glow along each side (soft sprites set so close that they run into a strip; a slow wave of brightness
-        // sweeps along it ahead of the pod, so the speed is felt), not separate lights
-        val k0 = floor((here - 30.0) / RACE_GLOW_GAP).toInt(); val k1 = floor((here + 200.0) / RACE_GLOW_GAP).toInt()
-        if (course) for (k in k0..k1) {
-            val arc = k * RACE_GLOW_GAP
-            val i = tr.indexAt(arc)
-            val rx = -tr.dzs[i]; val rz = tr.dxs[i]          // to the right of the way of travel
-            val wave = .75 + .25 * smoothRange(sin(arc * .06 - t * 7.0), .2, 1.0)
-            for (side in -1..1 step 2) {
-                var px = tr.xs[i] + rx * side * tr.edge[i]; var pz = tr.zs[i] + rz * side * tr.edge[i]
-                for (k in World.lakesNear(tr.xs[i], tr.zs[i], 120.0, 2)) if (k.tube) {
-                    val (u, l) = World.tubeLocal(k, tr.xs[i], tr.zs[i])
-                    if (u < -30.0 || u > k.tubeLen + 30.0 || kotlin.math.abs(l) > 10.0) continue
-                    val along = if (tr.dxs[i] * k.dx + tr.dzs[i] * k.dz >= 0) 1.0 else -1.0
-                    val off = side * along * -(com.weaveracer.game.sim.TUBE_R + 3.5) + World.tubeBend(k, u - k.tubeLen / 2)
-                    px = k.ax + k.dx * u + k.dz * off; pz = k.az + k.dz * u - k.dx * off
+        val w = RaceTrack.world
+        // where a way leaves the course and where it comes back: a beacon, seen from far
+        for ((bi, b) in w.route.branches.withIndex()) {
+            val c = when (w.spec.branches[bi].level) { com.weaveracer.game.world.Level.HIGH -> Palette.forkHigh; com.weaveracer.game.world.Level.LOW -> Palette.forkLow; else -> Palette.forkCover }
+            for (i in intArrayOf(min(26, b.n - 1), max(0, b.n - 27))) {
+                val d = hypot(b.x[i] - s.x, b.z[i] - s.z); if (d > 420) continue
+                for (side in -1..1 step 2) for (h in 0 until 5) {
+                    val px = b.x[i] - b.tz[i] * side * (b.half[i] + 1.0); val pz = b.z[i] + b.tx[i] * side * (b.half[i] + 1.0)
+                    bRace.add(px, b.y[i] + 1.0 + h * 1.5, pz, 1.7 - h * .2, 2.4, c, (.42 - h * .06) * (.8 + .2 * sin(t * 3 - h * .8)))
                 }
-                val g = groundHeight(px, pz); val py = g + .45
-                // (1.7.1: the strip was too faint at .16; a stronger, a little taller glow, plus a small bright core line along it)
-                val c = if (side < 0) Palette.raceLeft else Palette.raceRight
-                bRace.add(px, py, pz, 3.8, 3.0, c, RACE_GLOW_ALPHA * wave, py - g)
-                bRace.add(px, py, pz, 1.6, 1.0, c, RACE_GLOW_ALPHA * .7 * wave, py - g)
             }
         }
-        if (course) for (lake in World.lakesNear(s.x, s.z, 170.0, 2)) if (lake.tube) for (u in doubleArrayOf(0.0, lake.tubeLen)) {
-            val (c, _, rt, up) = World.tubeFrame(lake, u)
-            for (j in 0 until 64) {   // the blue ring's glow
-                val a = j * PI / 32; val l = cos(a) * (com.weaveracer.game.sim.TUBE_R + .25); val h = sin(a) * (com.weaveracer.game.sim.TUBE_R + .25)
-                val y = c[1] + up[1] * h
-                val g = groundHeight(c[0] + rt[0] * l, c[2] + rt[2] * l)
-                if (y > g) bRace.add(c[0] + rt[0] * l, y, c[2] + rt[2] * l, 2.2, 2.2, Palette.ringBlue, .5, y - g)
-            }
+        for (f in w.placed.falls) {
+            if (hypot(f.x - s.x, f.z - s.z) > 170) continue
+            for (k in 0 until 7) { val u = (k - 3) / 3.0 * f.half * .8; bRace.add(f.x - f.dz * u, f.y - f.drop + 1.1 + .4 * sin(t * 2 + k), f.z + f.dx * u, 6.5, 3.6, Palette.spray, .10) }
         }
-        // (2.7.1) a fork is a V: the markers leave the middle and go out to each way's own lane (two edges, so the way is as wide as the choice), then come back together
-        fun vlane(br: com.weaveracer.game.sim.Branch, a: Double) = br.lane(a) * ReliefPiece.smooth(br.from, br.from + 45.0, a) * (1.0 - ReliefPiece.smooth(br.to - 45.0, br.to, a))
-        if (course) for (br in com.weaveracer.game.sim.Routes.all) if (br.level != com.weaveracer.game.sim.RouteLevel.HIGH) {   // the ways to jump up to are not marked
-            var a = br.from
-            while (a <= br.to) {
-                var d = a - here; if (d > tr.length / 2) d -= tr.length; if (d < -tr.length / 2) d += tr.length
-                if (d > -20 && d < 320) {   // (2.7.0: seen from far ahead, so the choice can be made in good time)
-                    val i = tr.indexAt(a); val c = vlane(br, a)
-                    for (edge in -1..1 step 2) {
-                        val l = c + edge * 4.0 * ReliefPiece.smooth(br.from, br.from + 45.0, a)
-                        val px = tr.xs[i] - tr.dzs[i] * l; val pz = tr.zs[i] + tr.dxs[i] * l
-                        val g = com.weaveracer.game.sim.World.surface(px, pz, false, groundHeight(px, pz))
-                        bRace.add(px, g + .45, pz, 2.2, 1.5, forkColour(br.level), RACE_GLOW_ALPHA, .45)
-                    }
-                }
-                a += 6.0
-            }
-        }
-        // the start line across the course (a row of white patches), if it is near
-        fun near(arc: Double): Boolean { var d = arc - here; if (d > tr.length / 2) d -= tr.length; if (d < -tr.length / 2) d += tr.length; return d > -40 && d < 140 }
-        if (course && near(0.0)) {
-            val rx = -tr.dzs[0]; val rz = tr.dxs[0]
-            var l = -RACE_HALF_WIDTH + 1.0
-            var n = 0
-            while (l <= RACE_HALF_WIDTH - 1.0) {
-                val px = tr.xs[0] + rx * l; val pz = tr.zs[0] + rz * l
-                bRaceFlat.add(px, groundHeight(px, pz) + .08, pz, 1.4, 1.4, Palette.raceLine, if (n % 2 == 0) .75 else .4)
-                l += 1.3; n++
-            }
-        }
-        // (2.7.3: the boost pads are no longer drawn on the ground, by request)
-        // the pods are orbs, like the Follow orb of Woodland Weave Run: the glass sphere is drawn by drawFlowOrbsPass, its halo by buildOrbHalos;
-        // here only the comet tail of light each leaves behind (orange while boosting). My own orb first (the camera is behind it), then the rivals'.
-        if (!e.ownOrbHidden) orbTail(s, s.x, s.z, s.heading, r, ownOrbY(e), Palette.orbChoices[e.myOrbColour.mod(Palette.orbChoices.size)], 1.0, 0, t)
-        for (rv in s.rivals) {
-            if (hypot(rv.x - s.x, rv.z - s.z) > RIVAL_SEE) continue
-            orbTail(s, rv.x, rv.z, rv.heading, rv.race, rivalOrbY(rv), rivalColour(rv), if (rv.out) .3 else 1.0, rv.spec.slot, t)
-        }
+        // the orbs are drawn by drawFlowOrbsPass, their halos by buildOrbHalos; here the comet tail of light each leaves behind (orange while boosting)
+        if (!e.ownOrbHidden) orbTail(s, s, Palette.orbChoices[e.myOrbColour.mod(Palette.orbChoices.size)], 1.0, 0, t)
+        for (rv in s.rivals) if (hypot(rv.x - s.x, rv.z - s.z) < RIVAL_SEE) orbTail(s, rv, rivalColour(rv), if (rv.out) .3 else 1.0, rv.spec.slot, t)
     }
 
-    /** The comet tail of an orb at ([x], [z]), [y] high: dots along its way back (against its velocity, so a drift trails sideways), longer with the speed. */
-    private fun orbTail(s: Simulation, x: Double, z: Double, heading: Double, rs: RaceState, y: Double, col: FloatArray, dim: Double, slot: Int, t: Double) {
-        val k = (rs.speed / raceTop(s.difficulty)).coerceIn(0.0, 1.4)
-        val turbo = rs.turbo > 0
-        val sp = hypot(rs.vx, rs.vz)
-        val bx = if (sp > 1.0) -rs.vx / sp else sin(heading)
-        val bz = if (sp > 1.0) -rs.vz / sp else cos(heading)
-        for (c in 1..6) {
-            val f = c / 6.0
-            val d = c * (.7 + 1.3 * k + (if (turbo) .8 else 0.0))
+    /** The comet tail of an orb: dots back along the way it came, longer with the speed. */
+    private fun orbTail(s: Simulation, b: PodBody, col: FloatArray, dim: Double, slot: Int, t: Double) {
+        val e = engine
+        val o = b.race.orb; val sp = o.speed; val k = (sp / raceTop(s.difficulty)).coerceIn(0.0, 1.4)
+        val turbo = b.race.turbo > 0
+        val bx = if (sp > 1.0) -o.v.x / sp else -o.nose.x; val by = if (sp > 1.0) -o.v.y / sp else 0.0; val bz = if (sp > 1.0) -o.v.z / sp else -o.nose.z
+        orbCentre(b, if (b === s) engine.myOrbColour + 101 else slot * 77 + 5)
+        val x = oc[0]; val y = oc[1]; val z = oc[2]
+        // (my own tail ends well before the eye: it must not hang in front of the picture)
+        val reach = (4.4 + 9.2 * k + (if (turbo) 6.4 else 0.0)).let { if (b === s) min(it, e.rig.boom * .42) else it }; val beads = if (b === s) 6 else 12
+        for (c in 1..beads) {
+            val f = c / beads.toDouble()
+            val d = f * reach
             val size = RIVAL_ORB_SIZE * (if (turbo) 1.5 else 1.15) * (1.0 - .65 * f)
             val flick = .85 + .15 * sin(t * 53 + c * 1.9 + slot)
-            bRace.add(x + bx * d, y - .12 * f, z + bz * d, size, size, if (turbo) Palette.raceTurbo else col, (.55 * (1.0 - f) + .08) * flick * dim)
+            bRace.add(x + bx * d, y + by * d, z + bz * d, size, size, if (turbo) Palette.raceTurbo else col, (.50 * (1.0 - f) + .06) * flick * dim)
         }
     }
 
     // ---- the rivals as orbs (the Follow orb's look: glass, ripples, black ink, halo) ----
     /** The glass colour of a rival: its own colour from the palette, told apart by slot as the engines were. */
     private fun rivalColour(rv: Rival) = Palette.orbChoices[rv.spec.colour.mod(Palette.orbChoices.size)]
-    /** The orb's centre above the ground: it rides the surface the pod rode, bobbing a little (each its own phase) like the Follow orb. */
-    private fun ownOrbY(e: GameEngine) = e.podY + RIVAL_ORB_LIFT + orbBob(e.myOrbColour + 101)
-    private fun rivalOrbY(rv: Rival) = rv.race.y + RIVAL_ORB_LIFT + orbBob(rv.spec.id.hashCode())
+    /** The middle of an orb as it is drawn (into [oc]): the ball that rolls, a hand's breadth off the surface along the orb's own up, bobbing a little (each its own phase). */
+    private fun orbCentre(b: PodBody, key: Int) {
+        val o = b.race.orb; val h = RIVAL_ORB_LIFT + orbBob(key)
+        oc[0] = b.x + o.up.x * h; oc[1] = o.y + ORB_R + o.up.y * h; oc[2] = b.z + o.up.z * h
+    }
+    private val oc = DoubleArray(3)
     /**
      * The Follow orb's rise and sink, for every orb of the race (mine, the computer's, the friends'): the same wave, but each orb on its own phase and a
      * slightly different pace (+-8 %), taken from its [key], so they never bob in step.
@@ -2526,6 +2241,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     /** Distant forest lights: green, purple and lavender glows that stutter out one by one in survive mode. */
     private fun buildForestLights(s: Simulation, e: GameEngine, t: Double) {
         val v = Visuals.ForestLights
+        if (onCourse) return   // (the lights hung in the runner's wood)
         val haloDay = 1.0 - dayLevel * v.DAY_DIM     // the lights' halos stay visible by day
         val cols = forestLightColors
         for (light in forestLightsFor(s.mode, s.x, s.z)) {
@@ -2565,6 +2281,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
     /** Snow instead of pollen: flakes on a fixed lattice that wraps around the player; the position is a function of time (no state). */
     private fun buildSnow(s: Simulation, t: Double) {
+        val sheltered = onCourse && engine.rig.dark > .3
         val box = 36.0; val tall = 15.0; val range = box * .5
         val gy = groundHeight(s.x, s.z)
         for (i in 0 until XMAS_FLAKES) {
@@ -2576,7 +2293,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val d2 = dx * dx + dz * dz
             val a = min(1.0, d2 / 4.0) * (1.0 - d2 / (range * range)).coerceIn(0.0, 1.0)
             val size = .09 + hs * .09
-            if (!World.sheltered(x, y, z)) bPollenCore.add(x, y, z, size, size, Palette.snow, .9 * a, y - gy)
+            if (!sheltered) bPollenCore.add(x, y, z, size, size, Palette.snow, .9 * a, y - gy)
         }
     }
 
@@ -2677,6 +2394,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     /** Sparse forest pollen. Ground height is cached at spawn time. */
     private fun buildPollen(s: Simulation, e: GameEngine, t: Double) {
         val v = Visuals.Pollen
+        val sheltered = onCourse && engine.rig.dark > .3
         val ember = surviveStage(s) == SurviveStage.RED
         val rangeSq = v.RANGE * v.RANGE
         for (si in 0 until e.spores.size) {
@@ -2697,12 +2415,12 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             // Night: a clearly glowing mote. The additive halo is large and bright, and it
             // only dims slightly by day because additive light washes out on a bright sky.
             val size = v.GLOW_SIZE_BASE + sp.strength * v.GLOW_SIZE_GAIN
-            if (!World.sheltered(sp.x, py, sp.z)) bPollenGlow.add(sp.x, py, sp.z, size, size, color, v.GLOW_ALPHA * fade * (1.0 - dayLevel * v.GLOW_DAY_DIM), sp.h + bob)
+            if (!sheltered) bPollenGlow.add(sp.x, py, sp.z, size, size, color, v.GLOW_ALPHA * fade * (1.0 - dayLevel * v.GLOW_DAY_DIM), sp.h + bob)
             // Day: additive light barely shows on a bright background, so each mote also gets a
             // small alpha-blended amber core that is strongest by day and stays faintly lit at night.
             val coreSize = v.CORE_SIZE_BASE + sp.strength * v.CORE_SIZE_GAIN
             val coreColor = if (ember) Palette.pursuerMotes else Palette.pollenDay
-            if (!World.sheltered(sp.x, py, sp.z)) bPollenCore.add(sp.x, py, sp.z, coreSize, coreSize, coreColor, fade * (v.CORE_ALPHA_NIGHT + v.CORE_ALPHA_DAY * dayLevel), sp.h + bob)
+            if (!sheltered) bPollenCore.add(sp.x, py, sp.z, coreSize, coreSize, coreColor, fade * (v.CORE_ALPHA_NIGHT + v.CORE_ALPHA_DAY * dayLevel), sp.h + bob)
         }
     }
 
@@ -2724,19 +2442,19 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
         }
         val fs = e.sim
         if (fs.mode.pod && !e.ownOrbHidden) {   // my own orb's halo: the same, a little stronger
-            val oy = ownOrbY(e)
+            orbCentre(fs, e.myOrbColour + 101); val ox = oc[0]; val oy = oc[1]; val oz = oc[2]
             val big = if (fs.race.turbo > 0) 1.35 else 1.0
             val sz = v.SIZE * (RIVAL_ORB_SIZE / Visuals.OrbSphere.SIZE) * .75 * big
-            bOrbHalo.add(fs.x, oy, fs.z, sz, sz, keepHue(if (fs.race.turbo > 0) Palette.raceTurbo else Palette.orbChoices[e.myOrbColour.mod(Palette.orbChoices.size)]), v.ALPHA * (1.0 - dayLevel * v.DAY_DIM), (oy - groundHeight(fs.x, fs.z)))
-            slideGlow(fs.x, oy, fs.z, fs.heading, orbCatchSpread(fs), oy - groundHeight(fs.x, fs.z))
+            bOrbHalo.add(ox, oy, oz, sz, sz, keepHue(if (fs.race.turbo > 0) Palette.raceTurbo else Palette.orbChoices[e.myOrbColour.mod(Palette.orbChoices.size)]), v.ALPHA * (1.0 - dayLevel * v.DAY_DIM), (oy - groundHeight(fs.x, fs.z)))
+            slideGlow(ox, oy, oz, fs.heading, orbCatchSpread(fs), oy - groundHeight(fs.x, fs.z))
         }
         if (fs.mode.pod) for (rv in fs.rivals) {   // the rivals' orbs glow like the Follow orb: a steady halo in their colour, swelling while boosting
             if (hypot(rv.x - fs.x, rv.z - fs.z) > RIVAL_SEE) continue
-            val oy = rivalOrbY(rv)
+            orbCentre(rv, rv.spec.slot * 77 + 5); val ox = oc[0]; val oy = oc[1]; val oz = oc[2]
             val big = if (rv.race.turbo > 0) 1.35 else 1.0
             val sz = v.SIZE * (RIVAL_ORB_SIZE / Visuals.OrbSphere.SIZE) * .75 * big
-            bOrbHalo.add(rv.x, oy, rv.z, sz, sz, keepHue(if (rv.race.turbo > 0) Palette.raceTurbo else rivalColour(rv)), v.ALPHA * (1.0 - dayLevel * v.DAY_DIM) * (if (rv.out) .3 else 1.0), (oy - groundHeight(rv.x, rv.z)))
-            slideGlow(rv.x, oy, rv.z, rv.heading, podSlide(rv.caughtT), oy - groundHeight(rv.x, rv.z))
+            bOrbHalo.add(ox, oy, oz, sz, sz, keepHue(if (rv.race.turbo > 0) Palette.raceTurbo else rivalColour(rv)), v.ALPHA * (1.0 - dayLevel * v.DAY_DIM) * (if (rv.out) .3 else 1.0), (oy - groundHeight(rv.x, rv.z)))
+            slideGlow(ox, oy, oz, rv.heading, podSlide(rv.caughtT), oy - groundHeight(rv.x, rv.z))
         }
         if (followOrbShown(fs)) {
             val py = followOrbY(fs)
@@ -2773,11 +2491,13 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     /** Low drifting mist ahead (ordinary alpha blending, not additive). */
     private fun buildMist(s: Simulation, t: Double) {
         val v = Visuals.Mist
+        if (onCourse) return   // (a course has its own air)
+        val sheltered = false
         for (i in 0 until v.COUNT) {
             val d = v.DISTANCE_FIRST + i * v.DISTANCE_STEP
             val a = s.heading + sin(t * .05 + i * 2.1) * .5 + (if (i % 2 == 1) .35 else -.35)
             val mx = s.x - sin(a) * d; val mz = s.z - cos(a) * d
-            if (!World.sheltered(mx, groundHeight(mx, mz) + v.LIFT + i * v.LIFT_STEP, mz)) bMist.add(mx, groundHeight(mx, mz) + v.LIFT + i * v.LIFT_STEP, mz, v.WIDTH_BASE + i * v.WIDTH_STEP, v.HEIGHT, Palette.moon, v.ALPHA)
+            if (!sheltered) bMist.add(mx, groundHeight(mx, mz) + v.LIFT + i * v.LIFT_STEP, mz, v.WIDTH_BASE + i * v.WIDTH_STEP, v.HEIGHT, Palette.moon, v.ALPHA)
         }
     }
 

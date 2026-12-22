@@ -1067,25 +1067,6 @@ object Geo {
         if (flat) g.computeFlatNormals() else g.computeNormals()
         return g
     }
-
-    /** 113 x 113 lattice over 200 m; the vertex shader lifts it with groundHeight(). */
-    fun groundGrid(): Pair<FloatArray, ShortArray> {
-        // 113 x 113 vertices retain smooth height displacement while halving ground triangles.
-        val n = 112
-        val pos = FloatArray((n + 1) * (n + 1) * 2)
-        for (j in 0..n) for (i in 0..n) {
-            pos[(j * (n + 1) + i) * 2] = -100f + i * (200f / n)
-            pos[(j * (n + 1) + i) * 2 + 1] = -100f + j * (200f / n)
-        }
-        val idx = ShortArray(n * n * 6)
-        var k = 0
-        for (j in 0 until n) for (i in 0 until n) {
-            val a = j * (n + 1) + i; val b = a + 1; val c = a + n + 1; val d = c + 1
-            idx[k++] = a.toShort(); idx[k++] = c.toShort(); idx[k++] = b.toShort()
-            idx[k++] = b.toShort(); idx[k++] = c.toShort(); idx[k++] = d.toShort()
-        }
-        return pos to idx
-    }
 }
 
 /** Static geometry plus a streaming per-instance matrix buffer. */

@@ -32,7 +32,7 @@ class SimulationTest {
     }
 
     @Test fun groundHeightIsStable() {
-        // (Weave Racer 0.3.0: the open world's hills on top of the runner's bumps)
+        Footing.none()   // (the runner's own forest floor, whatever course a test before this one was on)
         assertEquals(1.6749659868179967, groundHeight(0.0, 0.0), 1e-12)
         assertEquals(2.7543597516443588, groundHeight(10.5, -3.2), 1e-12)
         assertEquals(-0.8538491050221727, groundHeight(-47.3, 88.1), 1e-12)

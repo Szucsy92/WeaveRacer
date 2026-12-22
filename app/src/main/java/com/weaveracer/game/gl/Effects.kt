@@ -116,7 +116,7 @@ class EffectsModel {
         if (s.impact > lastImpact) hitAt = clock
         lastImpact = s.impact
         val hitAge = clock - hitAt
-        if (hitAge >= 0 && hitAge < GATE_KICK_TIME) lens += gateSpring(hitAge, out.aspect)
+        if (hitAge >= 0 && hitAge < GATE_KICK_TIME) lens += gateSpring(hitAge, out.aspect) * (if (s.mode.pod) RACE_HIT_LENS else 1.0)   // (a race: the glitch stays, the picture hardly bends)
         var flash = 0.0
         if (s.warp >= 0 && s.warp < 1.6) {
             lens += gateSpring(s.warp, out.aspect)
@@ -134,7 +134,7 @@ class EffectsModel {
             flash += max(0.0, 1 - s.gateKick / .25) * .25
         }
         // Follow mode: the orb was nearly caught: the same elastic fisheye as a pickup.
-        if (s.foKick >= 0 && s.foKick < GATE_KICK_TIME) lens += gateSpring(s.foKick, out.aspect)
+        if (s.foKick >= 0 && s.foKick < GATE_KICK_TIME) lens += gateSpring(s.foKick, out.aspect) * (if (s.mode.pod) RACE_HIT_LENS else 1.0)
         if (s.warpOut >= 0) {
             lens += if (s.warpOut < GATE_KICK_TIME) gateSpring(s.warpOut, out.aspect) else 0.0
             flash += exp(-s.warpOut * 3.4) * min(1.0, max(0.0, WARP_EXIT_TIME - s.warpOut) / .5) * .9
@@ -166,19 +166,25 @@ class EffectsModel {
             if (r >= 0 && r < .45) glitch += sin((r / .45) * PI) * 1.1
         }
         // The same smooth purple/green colour split as a tree hit: black hole in and out, passing a gate, finding a secret.
-        glitch += kick(s.warp) + kick(s.warpOut) + kick(s.gateKick) + (if (s.foCaughtT >= 0 || s.foRunT > 0.0) 0.0 else kick(s.foKick))   // (a catch glitches the orb only, not the screen: after it the lens kick alone)
+        glitch += kick(s.warp) + kick(s.warpOut) + kick(s.gateKick) + (if (s.foCaughtT >= 0 || s.foRunT > 0.0) 0.0 else kick(s.foKick) * (if (s.mode.pod) .12 else 1.0))   // (a catch glitches the orb only, not the screen: after it the lens kick alone)
         val lastFound = s.foundAt.values.maxOrNull()
         if (lastFound != null) glitch += kick(s.elapsed - lastFound)
         glitch += warp * .12
         clock += min(delta, .1)
-        out.boostFx = boostFxEnvelope(s) * BOOST_FX_STRENGTH
+        out.boostFx = boostFxEnvelope(s) * BOOST_FX_STRENGTH * (if (s.mode.pod) RACE_BOOST_FX else 1.0)
         if (s.mode.pod && s.race.splash > 0) blur += s.race.splash * 1.3   // (through a waterfall: the water runs off the view)
         out.blur = blur; out.glitch = glitch; val bAge = s.elapsed - s.race.bounceAt
-        val bounceLens = if (s.mode.pod && bAge >= 0.0 && bAge < 0.35) sin(PI * bAge / 0.35) * 0.5 * s.race.bounceK else 0.0   // the lens swells as the pod rolls off a wall
+        val bounceLens = if (s.mode.pod && bAge >= 0.0 && bAge < 0.35) sin(PI * bAge / 0.35) * 0.08 * s.race.bounceK else 0.0   // the lens swells as the pod rolls off a wall
         out.lens = lens + gateLens + bounceLens; out.warp = warp; out.flash = flash
         out.hue = hueNow; out.time = clock
     }
 }
+
+/** In a race a hit bends the picture only by this share of the runner's lens kick (3.0.0). */
+const val RACE_HIT_LENS = 0.12
+
+/** ...and a pad's boost tears the picture's edge only this much: at that speed the way ahead has to stay readable (3.0.0). */
+const val RACE_BOOST_FX = 0.35
 
 /** The strength of the Boost orb's screen effect (focused centre, glitching edge): 10 % above the original design (1.0). */
 const val BOOST_FX_STRENGTH = 1.1

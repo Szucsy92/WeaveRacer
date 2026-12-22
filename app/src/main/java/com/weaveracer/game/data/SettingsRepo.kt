@@ -13,6 +13,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.weaveracer.game.sim.CameraView
+import com.weaveracer.game.world.CourseCatalog
 import com.weaveracer.game.sim.ChristmasMode
 import com.weaveracer.game.sim.Difficulty
 import com.weaveracer.game.gl.FX_MAX
@@ -70,7 +71,7 @@ data class Settings(
     val mood: ForestMood = ForestMood.MANUAL,
     val christmas: ChristmasMode = ChristmasMode.AUTO,
     /** Time of day for the manual mode: 0 night, .25 dawn, .5 day, .75 dusk, 1 night. */
-    val timeOfDay: Float = 0f,
+    val timeOfDay: Float = .42f,   // (3.0.0: a bright morning; every course shows its own land and sky)
     /** Always the full effect set; the renderer steps down by itself on a device that cannot run it. */
     val quality: Quality = Quality.HIGH,
     val fx: FxTuning = FxTuning(),
@@ -81,14 +82,14 @@ data class Settings(
     val bestSecrets: Int = 0,
     /** Follow mode: every catch of the orb (with the Boost orb), over all runs. */
     val totalCatches: Int = 0,
-    /** Race: the fastest race and the fastest lap (ms, 0 = none yet), and the last race's time. */
-    val raceBestMs: Int = 0,
-    val raceBestLapMs: Int = 0,
+    /** Race: the fastest race and the fastest lap of every course (ms, by the course's id; none: not there), and the last race's time. */
+    val raceBest: Map<String, Int> = emptyMap(),
+    val raceBestLap: Map<String, Int> = emptyMap(),
     val raceLastMs: Int = 0,
     /** The colour of my orb: 0 until 5 (ui.OrbChoice; 0 = the Follow orb's red). Sent to the others in a race with friends. */
     val orbColour: Int = 0,
-    /** The race camera (1.9.2): Woodland's own eye (the default), the orb just ahead of the eye, or the chase camera. */
-    val cameraView: CameraView = CameraView.WOODLAND,
+    /** The race camera: the wide one behind the orb (the default), the orb just ahead of the eye, or Woodland's own eye in the orb. */
+    val cameraView: CameraView = CameraView.CHASE,
 )
 
 private val Context.store by preferencesDataStore("forest")
@@ -111,8 +112,8 @@ class SettingsRepo(private val context: Context) {
         val last = intPreferencesKey("last")
         val bestSecrets = intPreferencesKey("best_secrets")
         val totalCatches = intPreferencesKey("total_catches")
-        val raceBest = intPreferencesKey("race_best_ms")
-        val raceBestLap = intPreferencesKey("race_best_lap_ms")
+        fun raceBest(course: String) = intPreferencesKey("race3_best_$course")   // (every course its own records; those from before 3.0 were of other courses)
+        fun raceLap(course: String) = intPreferencesKey("race3_lap_$course")
         val raceLast = intPreferencesKey("race_last_ms")
         val orbColour = intPreferencesKey("orb_colour")
         val cameraView = stringPreferencesKey("camera_view")
@@ -140,7 +141,7 @@ class SettingsRepo(private val context: Context) {
             // Older installs stored NIGHT / DAY / AUTO: NIGHT and DAY become a fixed time of day.
             mood = if (p[K.mood] == "AUTO") ForestMood.AUTO else ForestMood.MANUAL,
             christmas = p.enumOf(K.christmas, ChristmasMode.AUTO),
-            timeOfDay = p[K.tod] ?: (if (p[K.mood] == "DAY") .5f else 0f),
+            timeOfDay = p[K.tod] ?: when (p[K.mood]) { "DAY" -> .5f; "NIGHT" -> 0f; else -> .42f },
             fx = FxTuning(
                 bloom = fxIn(p[fxKey("bloom")]), tone = fxIn(p[fxKey("tone")]), shadows = fxIn(p[fxKey("shadows")]),
                 ao = 0f, sharp = 0f, shafts = fxIn(p[fxKey("shafts")]), dof = fxIn(p[fxKey("dof")]), motion = fxIn(p[fxKey("motion")]),
@@ -156,9 +157,9 @@ class SettingsRepo(private val context: Context) {
             last = p[K.last] ?: 0,
             bestSecrets = p[K.bestSecrets] ?: 0,
             totalCatches = p[K.totalCatches] ?: 0,
-            raceBestMs = p[K.raceBest] ?: 0, raceBestLapMs = p[K.raceBestLap] ?: 0, raceLastMs = p[K.raceLast] ?: 0,
+            raceBest = CourseCatalog.specs.mapNotNull { c -> p[K.raceBest(c.id)]?.let { c.id to it } }.toMap(), raceBestLap = CourseCatalog.specs.mapNotNull { c -> p[K.raceLap(c.id)]?.let { c.id to it } }.toMap(), raceLastMs = p[K.raceLast] ?: 0,
             orbColour = (p[K.orbColour] ?: 0).coerceIn(0, 4),
-            cameraView = p.enumOf(K.cameraView, CameraView.WOODLAND),
+            cameraView = p.enumOf(K.cameraView, CameraView.CHASE),
         )
     }
 
@@ -185,10 +186,10 @@ class SettingsRepo(private val context: Context) {
         it[K.last] = score
         it[K.best] = max(it[K.best] ?: 0, score)
     }
-    /** Race: a finished race ([ms]) and its fastest lap ([lapMs]); the records keep the lower times. */
-    suspend fun recordRace(ms: Int, lapMs: Int) = context.store.edit {
+    /** Race: a finished race on [course] ([ms]) and its fastest lap ([lapMs]); the records keep the lower times. */
+    suspend fun recordRace(course: String, ms: Int, lapMs: Int) = context.store.edit {
         it[K.raceLast] = ms
-        val b = it[K.raceBest] ?: 0; if (b == 0 || ms < b) it[K.raceBest] = ms
-        val l = it[K.raceBestLap] ?: 0; if (lapMs > 0 && (l == 0 || lapMs < l)) it[K.raceBestLap] = lapMs
+        val b = it[K.raceBest(course)] ?: 0; if (b == 0 || ms < b) it[K.raceBest(course)] = ms
+        val l = it[K.raceLap(course)] ?: 0; if (lapMs > 0 && (l == 0 || lapMs < l)) it[K.raceLap(course)] = lapMs
     }
 }

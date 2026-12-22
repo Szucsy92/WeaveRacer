@@ -5,183 +5,9 @@
  */
 package com.weaveracer.game.gl
 
-import com.weaveracer.game.sim.TUBE_R
-import com.weaveracer.game.sim.SHORE_JUMP
-import com.weaveracer.game.sim.SHORE_WIDE
-import com.weaveracer.game.sim.FUNNEL_LEN
-import com.weaveracer.game.sim.FUNNEL_HALF
-import com.weaveracer.game.sim.FUNNEL_FLARE
-import com.weaveracer.game.sim.TUBE_AXIS
-import com.weaveracer.game.sim.PolarGround
-import com.weaveracer.game.sim.ReliefPiece
-import com.weaveracer.game.sim.LAKE_DEPTH
-import com.weaveracer.game.sim.LAKE_BANK
-import com.weaveracer.game.sim.RAMP_EDGE
-import com.weaveracer.game.sim.RAMP_H
-import com.weaveracer.game.sim.RAMP_HALF
-import com.weaveracer.game.sim.RAMP_LEN
 
 object Shaders {
     /** A list of doubles as GLSL float literals ("1.0, 2.5"). */
-    private fun glslList(a: DoubleArray) = a.joinToString(", ") { it.toString() }
-
-    // The ground's height: the runner's small bumps, the open world's hills, and the ramps and lake basins near the player (uniforms,
-    // filled from World.rampsNear / lakesNear). The same formulas as sim/World.kt (hillHeight, rampRise, lakeBasin): keep them so.
-    private val GROUND_FN = """
-uniform vec4 uRamp[16];   // foot x, z, rise direction x, z (0, 0: none)
-uniform vec4 uChA[3], uChB[3];   // the ravines under the side bridges: middle x, z, direction; length, bow, S wave, depth (0: none)
-uniform vec4 uLake[4];    // middle x, z, radius (0: none), water level
-uniform vec4 uTube[4];
-uniform vec2 uLakeShape;    // depth, S amplitude    // that lake's tube: direction x, z, 1 if it has one
-uniform float uCourseOn;  // 1 in the course race: its own hills and gorges (sim/Courses.kt, ReliefPiece: keep them the same)
-uniform vec4 uRelA[${ReliefPiece.MAX}];   // a piece: middle x, z, direction dx, dz
-uniform vec4 uRelB[${ReliefPiece.MAX}];   // half length (0: none), height, 1 for a gorge, 0 for a hill
-uniform float uPolarOn;   // 1 on a curved course: its hills and gorges follow the curve (sim/Courses.kt, PolarGround: keep them the same)
-uniform vec4 uCrAmp;      // the curve's radius: r = R0 (1 + sum amp sin(k t + phase)), up to four waves
-uniform vec4 uCrK;
-uniform vec4 uCrPh;
-uniform float uCrR0;
-uniform float uCrBank;    // banked corners (m at the outer side; 0: none)
-uniform vec4 uCrF[${PolarGround.MAX_FEATURES}];   // the features: angle of the middle, half length (m), height (m), kind (1 gorge; a hill: its sideways offset / 100, within +-0.38; -1 none)
-float polarRise(float x, float z) {
-  float t = atan(z, x);
-  vec4 arg = uCrK * t + uCrPh;
-  float r = uCrR0 * (1.0 + dot(uCrAmp, sin(arg)));
-  float rp = uCrR0 * dot(uCrAmp * uCrK, cos(arg));
-  float q = sqrt(r * r + rp * rp);
-  float side = (length(vec2(x, z)) - r) * r / q;
-  float al = abs(side);
-  if (al > ${ReliefPiece.RELIEF_REACH}) return 0.0;
-  float g = 0.0;
-  if (uCrBank > 0.0) {
-    float r2 = -uCrR0 * dot(uCrAmp * uCrK * uCrK, sin(arg));
-    float w = clamp((r * r + 2.0 * rp * rp - r * r2) / (q * q * q) * 120.0, -1.0, 1.0);
-    float o = w < 0.0 ? -side : side;
-    g += uCrBank * abs(w) * smoothstep(-18.0, 22.0, o) * (1.0 - smoothstep(40.0, 80.0, o)) * smoothstep(90.0, 170.0, abs(t) * q);
-  }
-  for (int k = 0; k < ${PolarGround.MAX_FEATURES}; k++) {
-    vec4 f = uCrF[k];
-    if (f.w < -0.5) continue;
-    float dt = t - f.x;
-    dt -= 6.28318530718 * floor((dt + 3.14159265359) / 6.28318530718);
-    float a = abs(dt) * q;
-    float len = f.y;
-    if (a >= len) continue;
-    if (f.w < 0.5) g += f.z * (1.0 - smoothstep(${ReliefPiece.HILL_CREST} * len, len, a)) * (1.0 - smoothstep(${ReliefPiece.HILL_FLAT}, ${ReliefPiece.HILL_WIDE}, abs(side - f.w * 100.0)));
-    else g += f.z * (f.w > 1.5 ? 0.85 + 0.15 * cos(dt * 9.0) : 1.0) * (1.0 - smoothstep((f.w > 1.5 ? 0.8 : ${ReliefPiece.GORGE_CREST}) * len, len, a)) * smoothstep(${ReliefPiece.BANK_FROM}, ${ReliefPiece.BANK_TO}, al) * (1.0 - smoothstep(${ReliefPiece.BANK_DOWN}, ${ReliefPiece.BANK_END}, al));
-  }
-  return g;
-}
-float courseRise(float x, float z) {
-  float g = 0.0;
-  for (int k = 0; k < ${ReliefPiece.MAX}; k++) {
-    vec4 a = uRelA[k]; vec4 b = uRelB[k];
-    if (b.x <= 0.0) continue;
-    float qx = x - a.x; float qz = z - a.y;
-    float u = abs(qx * a.z + qz * a.w);
-    if (u >= b.x) continue;
-    float l = abs(qx * a.w - qz * a.z);
-    if (l >= ${ReliefPiece.RELIEF_REACH}) continue;
-    if (b.z < 0.5) g += b.y * (1.0 - smoothstep(${ReliefPiece.HILL_CREST} * b.x, b.x, u)) * (1.0 - smoothstep(${ReliefPiece.HILL_FLAT}, ${ReliefPiece.HILL_WIDE}, l));
-    else g += b.y * (1.0 - smoothstep(${ReliefPiece.GORGE_CREST} * b.x, b.x, u)) * smoothstep(${ReliefPiece.BANK_FROM}, ${ReliefPiece.BANK_TO}, l) * (1.0 - smoothstep(${ReliefPiece.BANK_DOWN}, ${ReliefPiece.BANK_END}, l));
-  }
-  return g;
-}
-float gh(float x, float z) {
-  float w1 = sin(x * 0.11 + sin(z * 0.07) * 2.4) * cos(z * 0.09 + sin(x * 0.05) * 2.1);
-  float w2 = sin(z * 0.23 - sin(x * 0.16) * 1.8) * cos(x * 0.19 + sin(z * 0.12) * 1.4);
-  float w3 = sin((x + z) * 0.47 + sin(x * 0.3) * 1.2);
-  float g = (w1 * 1.15 + w2 * 0.55 + w3 * 0.35) * 0.3;
-  g += 6.5 * sin(x * 0.0105 + 1.3 * sin(z * 0.0071)) * cos(z * 0.0093 + 1.1 * sin(x * 0.0063)) + 2.6 * sin((x - z) * 0.0187 + 0.7);
-  for (int i = 0; i < 16; i++) {
-    vec4 r = uRamp[i];
-    if (r.z == 0.0 && r.w == 0.0) continue;
-    vec2 p = vec2(x, z) - r.xy;
-    float u = dot(p, r.zw);
-    float l = abs(p.x * r.w - p.y * r.z);
-    if (u <= 0.0 || u >= ${RAMP_LEN} || l >= ${RAMP_HALF}) continue;
-    float side = clamp((${RAMP_HALF} - l) / ${RAMP_EDGE}, 0.0, 1.0);
-    g += ${RAMP_H} * pow(u / ${RAMP_LEN}, 1.25) * side * side * (3.0 - 2.0 * side);
-  }
-  if (uCourseOn > 0.5) { g += courseRise(x, z); if (uPolarOn > 0.5) g += polarRise(x, z); }
-  float ravine = 0.0;
-  for (int i = 0; i < 3; i++) {
-    vec4 a = uChA[i], b = uChB[i];
-    if (b.w < 0.5) continue;
-    vec2 p = vec2(x, z) - a.xy;
-    float u = dot(p, a.zw);
-    if (abs(u) >= b.x * 0.42) continue;
-    float s = 2.0 * u / b.x;
-    float l = abs(p.y * a.z - p.x * a.w - b.y * max(0.0, 1.0 - s * s) - b.z * sin(3.14159265 * s));
-    ravine = max(ravine, b.w * (1.0 - smoothstep(b.x * 0.1, b.x * 0.42, abs(u))) * (1.0 - smoothstep(6.0, 16.0, l)));
-  }
-  g -= ravine;
-  for (int i = 0; i < 4; i++) {
-    vec4 k = uLake[i];
-    if (k.z <= 0.0) continue;
-    // (2.2.0) the pad the tube lies on: the ground is brought to the water's level in a strip along the tube (World.flattenTube: keep them the same)
-    vec4 d = uTube[i];
-    if (d.z > 0.5) {
-      vec2 q = vec2(x, z) - k.xy;
-      float tu = abs(q.x * d.x + q.y * d.y);
-      float su = q.x * d.x + q.y * d.y;
-      float tl = abs(q.x * d.y - q.y * d.x - uLakeShape.y * (abs(su) < 0.75 * k.z ? sin(3.14159265 * su / (0.75 * k.z)) * (1.0 + cos(3.14159265 * su / (0.75 * k.z))) / 1.3 : 0.0));
-      float fw = (1.0 - smoothstep(${TUBE_R} + 4.0, ${TUBE_R} + 24.0, tl)) * (1.0 - smoothstep(d.w + 4.0, d.w + 28.0, tu));
-      g += (k.w - g) * fw;
-    }
-    float u = length(vec2(x, z) - k.xy) / k.z;
-    if (u >= 1.0) continue;
-    float t = clamp((1.0 - u) / ${LAKE_BANK}, 0.0, 1.0);
-    float bowl = t * t * (3.0 - 2.0 * t);
-    float dunes = uLakeShape.y > 0.0 ? 5.0 * sin(x * .07) * sin(z * .09) + 1.8 * sin(x * .21 + z * .13) : 0.0;
-    g -= (g - (k.w - uLakeShape.x)) * bowl - dunes * bowl;
-  }
-  for (int i = 0; i < 4; i++) {
-    vec4 k = uLake[i];
-    vec4 d = uTube[i];
-    if (k.z <= 0.0 || d.z < 0.5 || uLakeShape.y <= 0.0) continue;
-    vec2 q = vec2(x, z) - k.xy;
-    float tu = q.x * d.x + q.y * d.y;
-    float h = 0.75 * k.z;
-    float a = 3.14159265 * tu / h;
-    float l = abs(q.x * d.y - q.y * d.x - (abs(tu) < h ? uLakeShape.y * sin(a) * (1.0 + cos(a)) / 1.3 : 0.0));
-    if (abs(tu) > d.w || l >= ${TUBE_R} + 14.0) continue;
-    float t = clamp((1.0 - abs(tu) / k.z) / ${LAKE_BANK}, 0.0, 1.0);
-    float ay = k.w - uLakeShape.x * t * t * (3.0 - 2.0 * t) + ${TUBE_AXIS};
-    float gr = uLakeShape.x * 6.0 * t * (1.0 - t) / (${LAKE_BANK} * k.z);
-    float fl = ay - ${TUBE_R} * sqrt(1.0 + gr * gr) - 1.2;
-    if (g > fl) g = mix(g, fl, 1.0 - smoothstep(${TUBE_R} + 1.0, ${TUBE_R} + 14.0, l));
-  }
-  for (int i = 0; i < 4; i++) {   // the shore's lip (World.shore)
-    vec4 k = uLake[i];
-    vec4 d = uTube[i];
-    if (k.z <= 0.0 || d.z < 0.5 || uLakeShape.y <= 0.0) continue;
-    vec2 q = vec2(x, z) - k.xy;
-    float e = abs(length(q) - k.z) / ${SHORE_WIDE};
-    if (e >= 1.0) continue;
-    float tu = q.x * d.x + q.y * d.y;
-    float h = 0.75 * k.z;
-    float a = 3.14159265 * tu / h;
-    float l = abs(q.x * d.y - q.y * d.x - (abs(tu) < h ? uLakeShape.y * sin(a) * (1.0 + cos(a)) / 1.3 : 0.0));
-    g += ${SHORE_JUMP} * (1.0 - smoothstep(0.0, 1.0, e)) * smoothstep(32.0, 50.0, l);
-  }
-  for (int i = 0; i < 4; i++) {   // the banks at the mouths (World.bank)
-    vec4 k = uLake[i];
-    vec4 d = uTube[i];
-    if (k.z <= 0.0 || d.z < 0.5 || uLakeShape.y <= 0.0) continue;
-    vec2 q = vec2(x, z) - k.xy;
-    float out_ = abs(q.x * d.x + q.y * d.y) - d.w;
-    if (out_ <= 0.0 || out_ >= ${FUNNEL_LEN}) continue;
-    float c = (abs(q.x * d.y - q.y * d.x) - ${FUNNEL_HALF} - ${FUNNEL_FLARE} * out_) / 18.0;
-    if (c <= 0.0 || c >= 1.0) continue;
-    float w = sin(3.14159265 * c);
-    g += 3.0 * w * w * smoothstep(0.0, 1.0, out_ / 12.0) * (1.0 - smoothstep(0.0, 1.0, out_ / ${FUNNEL_LEN}));
-  }
-  return g;
-}
-"""
-
-
     /**
      * The canopy as a light filter, a fixed property of the WORLD: a function of world position and the light direction only,
      * never of the camera, the heading, what is loaded or what the shadow map holds. Light and shadow are handled apart:
@@ -256,26 +82,6 @@ void main() {
 }
 """
 
-    val GROUND_VS = """#version 300 es
-layout(location=0) in vec2 aXZ;
-uniform mat4 uVP; uniform vec2 uOff;
-out vec3 vN; out vec3 vW; out vec2 vUv; out float vLY;
-$GROUND_FN
-void main() {
-  vLY = 0.0;
-  vec2 w = aXZ + uOff;
-  float h = gh(w.x, w.y);
-  // Forward differences off the height already computed: 3 height evaluations per vertex instead of 5.
-  float e = 0.4;
-  float hx = gh(w.x + e, w.y) - h;
-  float hz = gh(w.x, w.y + e) - h;
-  vN = normalize(vec3(-hx / e, 1.0, -hz / e));
-  vW = vec3(w.x, h, w.y);
-  vUv = w / 4.5;
-  gl_Position = uVP * vec4(vW, 1.0);
-}
-"""
-
     /** The lit fragment shader; [litFs] adds the quality defines (Q_ENV, Q_SHADOW). */
     fun litFs(defines: String) = LIT_FS.replace("//DEFINES", defines)
 
@@ -293,6 +99,7 @@ uniform float uLampSoft;
 uniform float uAlpha, uMaps, uFogNear, uFogFar, uHemi, uLampI, uRedI, uNormalScale, uRough, uLights, uRed, uFogOn, uEncode, uMetal, uSnow;
 uniform int uMode;
 uniform vec2 uUvScale;
+uniform float uTreeVeil; uniform vec4 uLeaf;   // what the light finds in the leaves (rgb), and how much of the wood's purple-green shimmer they have (a)
 uniform vec2 uTreeFade;   // radial distances: trees are fully solid up to x and fully dissolved at y
 
 uniform sampler2D uTex, uNorm, uRoughTex;
@@ -304,72 +111,6 @@ uniform vec3 uHoleLens;   // the membrane's lens: the middle of the hole on scre
 // The other world exists only below the ground plane: while it is drawn (uClip.x > 0) everything of it that would come up above the plane
 // (what is below uClip.y before it is mirrored) is dropped.
 uniform vec2 uClip;
-// The cave (CaveLight): the sun reaches under the rock only through the openings (and at the mouths).
-uniform vec4 uCaveA[20], uCaveB[20], uHoleA[3], uHoleB[3];
-uniform vec4 uCaveC;     // middle x, z, radius, the highest ceiling
-uniform int uCaveN;      // segments in use
-uniform vec4 uWater[4];   // the lakes: middle x, z, radius (0: none), water level
-uniform vec2 uLakeShape;
-uniform vec4 uWaterDir[4];   // that lake's tube: direction x, z, 1 if it has one, half its length
-uniform vec4 uOrbClear;      // the orb (xyz), 1 while the pipe's rings are drawn: they open where they would cover it
-uniform float uPipeCut;      // 1 while the water's surface is drawn: it is not drawn inside a tube (2.2.0: the tube is dry)
-// Is the point p inside the glass of the tube of the lake w (d: its direction, ...), [pad] m past the glass? The same axis as World.tubeAxisY.
-bool inPipe(vec3 p, vec4 w, vec4 d, float pad) {
-  if (w.z <= 0.0 || d.z < 0.5) return false;
-  vec2 q = p.xz - w.xy;
-  float tu = q.x * d.x + q.y * d.y;
-  float tl = q.x * d.y - q.y * d.x;
-  float rr = ${TUBE_R} + pad;
-  if (abs(tu) > d.w + rr || abs(tl) > rr + uLakeShape.y) return false;
-  float s = tu;
-  float dist = 1e6;
-  for (int i = 0; i < 5; i++) {
-    float v = abs(s) / w.z;
-    float t = clamp((1.0 - v) / ${LAKE_BANK}, 0.0, 1.0);
-    float ay = w.w - uLakeShape.x * t * t * (3.0 - 2.0 * t) + ${TUBE_AXIS};
-    float g = uLakeShape.x * 6.0 * t * (1.0 - t) / (${LAKE_BANK} * w.z) * sign(s);
-    float h = 0.75 * w.z;
-    float a = 3.14159265 * s / h;
-    bool bent = abs(s) < h;
-    float b = bent ? uLakeShape.y * sin(a) * (1.0 + cos(a)) / 1.3 : 0.0;
-    float sl = bent ? uLakeShape.y * 3.14159265 / h * (cos(a) + cos(2.0 * a)) / 1.3 : 0.0;
-    vec3 e = vec3(tu - s, p.y - ay, tl - b);
-    dist = length(e);
-    s += dot(e, vec3(1.0, g, sl)) / (1.0 + g * g + sl * sl);
-  }
-  return abs(s) <= d.w && dist < rr;
-}
-// x: how far under the rock (0..1), y: the share of the sun that gets in
-vec2 caveSun(vec3 p, vec3 L) {
-  vec2 oc = p.xz - uCaveC.xy;
-  if (uCaveC.z <= 0.0 || p.y > uCaveC.w || dot(oc, oc) > uCaveC.z * uCaveC.z) return vec2(0.0, 1.0);
-  float under = 0.0;
-  for (int i = 0; i < uCaveN; i++) {
-    vec4 a = uCaveA[i], b = uCaveB[i];
-    if (a.z <= 0.0 || p.y > a.w) continue;
-    vec2 d = b.xy - a.xy;
-    float t = clamp(dot(p.xz - a.xy, d) / max(dot(d, d), 0.001), 0.0, 1.0);
-    vec2 off = p.xz - a.xy - d * t;
-    float d2 = dot(off, off), far = a.z + 0.5;
-    if (d2 >= far * far) continue;
-    float in_ = 1.0 - smoothstep(a.z - 1.0, far, sqrt(d2));
-    under = max(under, in_ * (1.0 - mix(b.z, b.w, t)));
-    if (under > 0.99) break;
-  }
-  if (under <= 0.0) return vec2(0.0, 1.0);
-  float vis = 0.0;
-  for (int i = 0; i < 3; i++) {
-    vec4 h = uHoleA[i], f = uHoleB[i];
-    if (h.w <= 0.0 || p.y > h.z) continue;
-    vec2 q = p.xz + L.xz * ((h.z - p.y) / max(L.y, 0.2)) - h.xy;
-    vec2 e = vec2(dot(q, f.xy) / h.w, dot(q, vec2(-f.y, f.x)) / f.z);
-    if (dot(e, e) > 2.25) continue;   // outside the widest the contour gets
-    float an = atan(e.y, e.x + 1e-5);
-    float r = 1.0 + 0.12 * sin(3.0 * an) + 0.07 * sin(5.0 * an + 1.0);
-    vis = max(vis, 1.0 - smoothstep(r - 0.18, r + 0.12, length(e)));
-  }
-  return vec2(under, mix(1.0, vis, under));
-}
 $SUN_GAP_FN
 #ifndef Q_SHADOW
 uniform float uShadowOn, uShadowK;   // no shadow map: they only gate the canopy light (pools, dimming under the foliage)
@@ -470,15 +211,6 @@ float gTreeFog = 0.0;
 vec3 finish(vec3 col, float depth) {
   float f = max(smoothstep(uFogNear, uFogFar, depth), gTreeFog) * uFogOn;
   col = mix(col, uFog, f);
-  // Everything under a lake's surface is blue: more with depth below it and with distance, all blue far down.
-  for (int i = 0; i < 4; i++) {
-    vec4 w = uWater[i];
-    float below = w.w - vW.y;
-    if (w.z <= 0.0 || below <= 0.05 || distance(vW.xz, w.xy) > w.z) continue;
-    if (inPipe(vW, w, uWaterDir[i], 0.35)) continue;   // (2.2.0) the tube is dry inside
-    float k = mix(0.3, 0.92, smoothstep(4.0, 30.0, distance(vW, uCam))) * smoothstep(0.05, 2.0, below);
-    col = mix(col, vec3(0.003, 0.068, 0.202), max(k, smoothstep(36.0, 66.0, below)));   // (2.1.0: the lake is three times as deep: all blue far further down)
-  }
   // Linear HDR target: keep highlights above 1 (the effect pass encodes). Fallback RGBA8 target: encode here.
   if (uEncode > 0.5) return linearToSrgb(clamp(col, 0.0, 1.0));
   return clamp(col, vec3(0.0), vec3(60000.0));
@@ -495,19 +227,10 @@ void main() {
     // The screen-door holes must show fog-coloured trees against fog: a tree that is still only partly fogged (the fog is
     // measured on the forward depth, so one at the side of the view is nearer to full fog than it looks) shows as a dark mesh of dots
     // on the bright haze. So the fog is pushed to full over the 10 m before the dissolve starts, by the radial distance.
-    gTreeFog = smoothstep(uTreeFade.x - 10.0, uTreeFade.x, dist);
+    gTreeFog = uTreeVeil * smoothstep(uTreeFade.x - 10.0, uTreeFade.x, dist);   // (on a course the far trees stand behind: nothing is veiled)
     float cover = 1.0 - smoothstep(uTreeFade.x, uTreeFade.y, dist);
     if (cover < 1.0 && cover <= fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;
   }
-  if (uOrbClear.w > 0.5) {
-    vec3 a = uOrbClear.xyz - uCam; vec3 b = vW - uCam;
-    float la = length(a); float lb = length(b);
-    if (lb < la + 1.5) {
-      float keep = smoothstep(0.11, 0.22, acos(clamp(dot(a, b) / max(la * lb, 1e-4), -1.0, 1.0)));
-      if (keep < 1.0 && keep <= fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;
-    }
-  }
-  if (uPipeCut > 0.5) { for (int i = 0; i < 4; i++) if (inPipe(vW, uWater[i], uWaterDir[i], 0.0)) discard; }   // (2.2.0) no water inside a tube
   if (uMode == 1) { o = vec4(finish(uColor, depth), texture(uTex, vUv).a * uAlpha); return; }
   if (uClip.x > 0.0 && vW.y < uClip.y) discard;
   if (uMode == 2) { o = vec4(finish(uColor, depth), uAlpha); return; }
@@ -605,7 +328,7 @@ void main() {
     float under = 1.0 - smoothstep(-.75, .15, n.y);
     float shard = .55 + .45 * sin(vW.x * .8 + sin(vW.z * .6) * 2.2) * sin(vW.z * .7 - sin(vW.x * .5) * 1.8);
     vec3 glowTint = mix(vec3(.16, .5, .3), vec3(.42, .25, .62), .5 + .5 * sin(vW.x * .23 + vW.z * .31));
-    emissive += mix(glowTint, uRedRim, uRed) * under * shard * .3 * mix(uLights, .8, uRed);
+    emissive += mix(glowTint, uRedRim, uRed) * under * shard * .3 * uLeaf.a * mix(uLights, .8, uRed);
   } else if (uMode == 6) {
     // Bushes: a soft silhouette rim so undergrowth reads against the dark floor.
     float prim = pow(1. - abs(dot(n, v)), 2.4);
@@ -653,21 +376,9 @@ void main() {
   // between the trees. Keep foliage contrast unchanged to avoid washing out the canopy.
   if (uMode == 3) sh *= mix(0.90, 1.10, dap);
   else sh *= mix(0.6, 1.3, dap) * (uMode == 5 ? 0.7 : 1.0) + (uMode == 5 ? 0.3 : 0.0);
-  if (uMode != 5) {
-    vec2 cv = caveSun(vW, keyL);
-    float lit = cv.y;
-#ifdef Q_SHADOW
-    // where the shadow map reaches, the roof's real geometry casts the light through its openings; the computed one is for beyond it
-    vec4 cl = uLightVP0 * vec4(vW, 1.0);
-    vec3 cq = cl.xyz / cl.w * 0.5 + 0.5;
-    if (uShadowOn > 0.5 && cq.x > 0.01 && cq.x < 0.99 && cq.y > 0.01 && cq.y < 0.99 && cq.z < 1.0) lit = mix(lit, 1.0, uShadowK);
-#endif
-    sh *= lit; poolCore *= cv.y; poolHalo *= cv.y;
-    albedo *= 1.0 - 0.45 * cv.x * (1.0 - cv.y);   // the deep parts are darker
-  }
   if (uMode == 5) {
     // Foliage is translucent: wrapped diffuse on the lit side, and the light shining through leaves seen against it.
-    vec3 leaf = albedo + vec3(.10, .22, .07) * 1.4;
+    vec3 leaf = albedo + uLeaf.rgb;
     float knl = dot(n, keyL);
     float wrapD = clamp((knl + 0.45) / 1.45, 0.0, 1.0);
     float back = pow(clamp(dot(-v, keyL), 0.0, 1.0), 1.6) * clamp(0.65 - knl * 0.5, 0.0, 1.0);
@@ -1416,7 +1127,7 @@ void main() {
     c = max(c + detail * uSharpen * (1.0 - clamp(blur, 0.0, 1.0)), vec3(0.0));
   }
   float vignette = 1.0 - smoothstep(0.28, 0.78, length(vUv - 0.5));
-  c *= mix(0.46, 1.0, vignette);
+  c *= mix(0.66, 1.0, vignette);
   float cold = dot(c, vec3(0.3, 0.55, 0.15));
   c = mix(c, mix(vec3(cold), c, 0.55) * vec3(0.78, 0.95, 1.18), frost * 0.7);
   float rim = smoothstep(0.3, 0.8, length(vUv - 0.5));
@@ -1464,7 +1175,7 @@ void main() {
   // CSS glass panels: backdrop-filter blur + saturate, translucent tint, 1px inset highlight, soft drop shadow.
   if (uGlassCount > 0.5) {
     vec2 dp = vUv * uRootDp;
-    float vig = mix(0.46, 1.0, vignette);
+    float vig = mix(0.66, 1.0, vignette);
     for (int i = 0; i < 2; i++) {
       if (float(i) >= uGlassCount) break;
       vec4 rc = uGlassRect[i]; vec4 pr = uGlassParam[i];

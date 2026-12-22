@@ -28,6 +28,8 @@ class PostParams {
     var shadowTex0 = 0
     val lightVp0 = FloatArray(16)
     var motion = 0f
+    /** 0: no depth of field in this frame (a course). */
+    var dofScale = 1f
     var tune = FxTuning()
     var bloomThreshold = 0.3f
     var sharpen = 0.3f
@@ -570,7 +572,7 @@ class PostFx {
         // Nothing to do when both depth of field and the beams are off: skip the whole scene-resolution pass. The effect
         // pass then reads the resolved scene directly (same rule as for a failed prepass) and its own DOF/beam uniforms are 0.
         // (the element viewer is sharp all over, as the GameStudio game view: the element is never the focus of a runner's depth of field)
-        val dofK = if (f.dof && pp.lite < 2 && !Gallery.active) f.dofStrength * pp.tune.dof else 0f
+        val dofK = if (f.dof && pp.lite < 2 && !Gallery.active) f.dofStrength * pp.tune.dof * pp.dofScale else 0f
         val shaftsOn = f.shafts && (!f.shadows || pp.shadowTex0 != 0) && pp.tune.shafts > 0.01f
         if (!shaftsOn) histValid = false   // the beams were skipped: the history is stale
         if (dofK <= 0.001f && !shaftsOn) return false
@@ -720,7 +722,7 @@ class PostFx {
             GL.glUniform1f(loc("uShaftSteps"), if (!prepassed && f.shafts && (!f.shadows || pp.shadowTex0 != 0) && t.shafts > 0.01f) minOf(f.shaftSteps, 20).toFloat() else 0f)
             GL.glUniform1f(loc("uShaftMax"), f.shaftMax)
             GL.glUniform1f(loc("uFogDens"), f.fogDensity * t.shafts * pp.shaftScale)
-            GL.glUniform1f(loc("uDofK"), if (!prepassed && f.dof && pp.lite < 2 && !Gallery.active) f.dofStrength * t.dof else 0f)
+            GL.glUniform1f(loc("uDofK"), if (!prepassed && f.dof && pp.lite < 2 && !Gallery.active) f.dofStrength * t.dof * pp.dofScale else 0f)
             GL.glUniform1f(loc("uFocus"), f.focus)
             GL.glUniform1f(loc("uMotion"), if (f.motionBlur && pp.lite < 2 && !Gallery.active) pp.motion else 0f)
         }

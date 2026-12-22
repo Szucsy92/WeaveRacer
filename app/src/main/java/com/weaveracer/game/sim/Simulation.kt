@@ -29,7 +29,6 @@ import kotlin.math.sqrt
 
 const val CELL = 6.0
 const val RADIUS = 13
-const val RACE_RADIUS = 15   // the pod modes' window of trees (cells): the fog is further out there (see GameRenderer.racePush), and the pod is fast
 const val FOG_END = 38.0
 const val IMPACT_DURATION = 0.5
 const val MAX_IMPACTS = 5   // the 5th tree hit ends the run: four can be survived
@@ -40,7 +39,7 @@ const val EXIT_TIME = 0.9
 enum class PauseState { NONE, SLOWING, PAUSED, RESUMING, EXITING }
 enum class Phase { MENU, AWAKENING, RUNNING, FALLING, FALLEN }
 enum class Difficulty { EASY, NORMAL, HARD }
-enum class GameMode { CLASSIC, SURVIVE, FREEROAM, FOLLOW, RACE, RIDE }   // (RACE: the pod race on the course, RIDE: the free ride in the open world; Race.kt, World.kt)
+enum class GameMode { CLASSIC, SURVIVE, FREEROAM, FOLLOW, RACE, RIDE }   // (RACE: the pod race on the course, RIDE: the free ride on the same worlds, no laps; Race.kt)
 
 /** The two modes of Weave Racer: a pod (the others are the runner's). */
 val GameMode.pod get() = this == GameMode.RACE || this == GameMode.RIDE
@@ -458,14 +457,6 @@ fun hash(x: Int, z: Int, salt: Int = 0): Double {
     var h = x * 374761393 + z * 668265263 + salt * 982451653
     h = (h xor (h ushr 13)) * 1274126177
     return ((h xor (h ushr 16)).toLong() and 0xFFFFFFFFL).toDouble() / 4294967295.0
-}
-
-fun groundHeight(x: Double, z: Double): Double {
-    val w1 = sin(x * 0.11 + sin(z * 0.07) * 2.4) * cos(z * 0.09 + sin(x * 0.05) * 2.1)
-    val w2 = sin(z * 0.23 - sin(x * 0.16) * 1.8) * cos(x * 0.19 + sin(z * 0.12) * 1.4)
-    val w3 = sin((x + z) * 0.47 + sin(x * 0.3) * 1.2)
-    // (Weave Racer: the open world's hills, ramps and lake basins on top, see World.height)
-    return World.height(x, z, (w1 * 1.15 + w2 * 0.55 + w3 * 0.35) * 0.3) - Bridges.chasm(x, z)
 }
 
 private fun fl(v: Double) = floor(v).toInt()
@@ -921,7 +912,7 @@ class Simulation : PodBody {
     /** The rival pods of this race (built from [raceField] on the grid), who they are, and the player's place on the grid. */
     val rivals = ArrayList<Rival>()
     var raceField: List<RivalSpec> = emptyList()
-    /** The course of the course race (1.8.0: a number among [Courses]; the engine picks one at random for each race, a race with friends has the host's). */
+    /** The course of the course race (its number in world.CourseCatalog: the one on the card, a race with friends has the host's). */
     var trackId = 0
     var raceSlot = 0
     var mode = GameMode.CLASSIC; var powerUp: PowerUpType? = null; var powerUpTime = 0.0; var waveSpeed = BASE_SPEED
