@@ -236,41 +236,59 @@ object WorldGeo {
         return b.build()
     }
 
-    /** A cave mouth of rock all round a tube's end, in the style of the course's arches. [end] 0 in, 1 out. */
+    /** A rounded hill over a tube's mouth, two closed banks leading in, and (with [end] 0) the lake bed's boulders. */
     fun tubeMouth(k: Lake, end: Int): MeshData {
         val b = B()
-        val n = 48; val m = 16
-        val thick = 5.0; val depth = 9.0
-        val u = if (end == 0) depth else k.tubeLen - depth
-        val cx = k.ax + k.dx * u; val cz = k.az + k.dz * u; val cy = World.tubeAxisY(k, u)
-        val ids = Array(n) { i ->
-            val t = 2 * PI * i / n
-            IntArray(m) { j ->
-                val f = 2 * PI * j / m
-                val rough = 1.0 + 0.2 * sin(5 * t + end) * sin(3 * f) + 0.12 * sin(11 * t + 2 * f)
-                val out = thick * rough * cos(f)
-                val along = depth * sign(sin(f)) * abs(sin(f)).pow(0.4) * (1.0 + 0.08 * sin(7 * t))
-                val rad = TUBE_R + thick * 1.25 + out   // the inner rim stays just outside the glass
-                val l = rad * cos(t)
-                b.v(cx + k.dx * along + k.dz * l, cy + rad * sin(t), cz + k.dz * along - k.dx * l,
-                    k.dz * cos(t) * cos(f) + k.dx * sin(f), sin(t) * cos(f), -k.dx * cos(t) * cos(f) + k.dz * sin(f))
+        val dir = if (end == 0) 1.0 else -1.0
+        val mouth = if (end == 0) 0.0 else k.tubeLen
+        fun at(u: Double, l: Double, y: Double, ny: Double = 1.0) = b.v(k.ax + k.dx * u + k.dz * l, y, k.az + k.dz * u - k.dx * l, k.dz * l * .05, ny, -k.dx * l * .05)
+        // the hill: a shell from the glass outwards, rounded along and across
+        val n = 32; val m = 12
+        val cy = World.tubeAxisY(k, mouth)
+        val outer = Array(m + 1) { j ->
+            val q = j.toDouble() / m
+            val u = mouth + dir * (-3.0 + 30.0 * q)
+            val swell = sin(PI * (0.12 + 0.88 * q))
+            IntArray(n + 1) { i ->
+                val t = -0.2 + (PI + 0.4) * i / n
+                val rad = TUBE_R + 0.6 + swell * (11.0 + 2.0 * sin(5 * t + end) * sin(7 * q) + sin(13 * t + 9 * q))
+                at(u, rad * cos(t), cy + rad * sin(t), sin(t))
             }
         }
-        for (i in 0 until n) for (j in 0 until m) b.quad(ids[i][j], ids[(i + 1) % n][j], ids[(i + 1) % n][(j + 1) % m], ids[i][(j + 1) % m])
-        // the funnel's walls: they widen away from the mouth
-        val dir = if (end == 0) -1.0 else 1.0
+        val inner = IntArray(n + 1) { i -> val t = -0.2 + (PI + 0.4) * i / n; val rad = TUBE_R + 0.5; at(mouth - dir * 3.0, rad * cos(t), cy + rad * sin(t), 0.6) }
+        for (i in 0 until n) {
+            b.quad(inner[i], outer[0][i], outer[0][i + 1], inner[i + 1])   // the front face
+            for (j in 0 until m) b.quad(outer[j][i], outer[j + 1][i], outer[j + 1][i + 1], outer[j][i + 1])
+        }
+        // the banks: a hump across, falling to nothing at the far end
         for (side in intArrayOf(-1, 1)) {
-            val rows = Array(21) { i ->
-                val out = FUNNEL_LEN * i / 20
-                val along = (if (end == 0) 0.0 else k.tubeLen) + dir * out
-                val tall = (12.0 - 9.0 * i / 20) * (1 + 0.15 * sin(1.7 * i))
-                IntArray(3) { j ->
-                    val l = side * (FUNNEL_HALF + FUNNEL_FLARE * out + 3.0 * j)
-                    val x = k.ax + k.dx * along + k.dz * l; val z = k.az + k.dz * along - k.dx * l
-                    b.v(x, groundHeight(x, z) + if (j == 1) tall else -0.5, z, k.dz * (j - 1.0) * side, 1.0, -k.dx * (j - 1.0) * side)
+            val rows = Array(33) { i ->
+                val q = i / 32.0
+                val out = FUNNEL_LEN * q
+                val u = mouth - dir * out
+                val tall = 11.0 * cos(PI / 2 * q).pow(1.4) * (1 + 0.18 * sin(17 * q + side))
+                IntArray(9) { j ->
+                    val c = j / 8.0
+                    val l = side * (FUNNEL_HALF + FUNNEL_FLARE * out + 13.0 * c)
+                    val x = k.ax + k.dx * u + k.dz * l; val zz = k.az + k.dz * u - k.dx * l
+                    at(u, l, groundHeight(x, zz) - 0.4 + tall * sin(PI * c).pow(1.3), 1.0)
                 }
             }
-            for (i in 0 until 20) for (j in 0 until 2) b.quad(rows[i][j], rows[i + 1][j], rows[i + 1][j + 1], rows[i][j + 1])
+            for (i in 0 until 32) for (j in 0 until 8) b.quad(rows[i][j], rows[i + 1][j], rows[i + 1][j + 1], rows[i][j + 1])
+        }
+        if (end == 0) for (r in 0 until 70) {
+            val u = k.tubeLen * (0.1 + 0.8 * ((r * 0.618) % 1.0))
+            val l = (if (r % 2 == 0) 1 else -1) * (TUBE_R + 9.0 + (r * 37 % 61)) + World.tubeBend(k, u - k.tubeLen / 2)
+            val size = 2.0 + (r * 13 % 7)
+            val x = k.ax + k.dx * u + k.dz * l; val zz = k.az + k.dz * u - k.dx * l
+            val g = groundHeight(x, zz)
+            val top = at(u, l, g + size * 0.9)
+            val foot = IntArray(7) { i ->
+                val t = 2 * PI * i / 7
+                val rr = size * (1 + 0.35 * sin(3 * t + r))
+                at(u + rr * cos(t), l + rr * sin(t), g - 0.8, 0.3)
+            }
+            for (i in 0 until 7) b.tri(foot[i], foot[(i + 1) % 7], top)
         }
         return b.build()
     }

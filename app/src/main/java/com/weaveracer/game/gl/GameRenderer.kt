@@ -2184,7 +2184,14 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             val rx = -tr.dzs[i]; val rz = tr.dxs[i]          // to the right of the way of travel
             val wave = .75 + .25 * smoothRange(sin(arc * .06 - t * 7.0), .2, 1.0)
             for (side in -1..1 step 2) {
-                val px = tr.xs[i] + rx * side * tr.edge[i]; val pz = tr.zs[i] + rz * side * tr.edge[i]   // (1.8.0: it keeps to the way in a tunnel, a canyon, a tube)
+                var px = tr.xs[i] + rx * side * tr.edge[i]; var pz = tr.zs[i] + rz * side * tr.edge[i]
+                for (k in World.lakesNear(tr.xs[i], tr.zs[i], 120.0, 2)) if (k.tube) {
+                    val (u, l) = World.tubeLocal(k, tr.xs[i], tr.zs[i])
+                    if (u < -30.0 || u > k.tubeLen + 30.0 || kotlin.math.abs(l) > 10.0) continue
+                    val along = if (tr.dxs[i] * k.dx + tr.dzs[i] * k.dz >= 0) 1.0 else -1.0
+                    val off = side * along * -(com.weaveracer.game.sim.TUBE_R + 3.5) + World.tubeBend(k, u - k.tubeLen / 2)
+                    px = k.ax + k.dx * u + k.dz * off; pz = k.az + k.dz * u - k.dx * off
+                }
                 val g = groundHeight(px, pz); val py = g + .45
                 // (1.7.1: the strip was too faint at .16; a stronger, a little taller glow, plus a small bright core line along it)
                 val c = if (side < 0) Palette.raceLeft else Palette.raceRight

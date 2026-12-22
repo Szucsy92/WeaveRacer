@@ -276,7 +276,7 @@ class RaceState {
     var landAt = -99.0; var landV = 0.0
     var inTube = false
     /** (2.2.0) Rolling in a lake's glass tube (see [Tube]): whether it is, the angle round the pipe (0 floor, pi roof, + to the right), the nose's angle off the way, the speed, the way (+1 with the course). */
-    var tubeU = 0.0; var tubeLake: Lake? = null; var tubeOn = false; var tubeTh = 0.0; var tubeAl = 0.0; var tubeV = 0.0; var tubeDir = 1.0
+    var exitRoll = 0.0; var tubeU = 0.0; var tubeLake: Lake? = null; var tubeOn = false; var tubeTh = 0.0; var tubeAl = 0.0; var tubeV = 0.0; var tubeDir = 1.0
     /** (s) left of the splash of a waterfall it went through (the screen blurs with it). */
     var splash = 0.0
 
@@ -695,7 +695,10 @@ fun podWorld(b: PodBody, sub: Double, now: Double): Double {
     var hit = 0.0
     if (r.tubeOn) {   // (2.2.0) rolling in the glass: the glass is its floor, its walls and its roof; only whether it is still in is asked
         r.inTube = r.tubeU > 0.0 && r.tubeU < (r.tubeLake?.tubeLen ?: 0.0)
-        if (!r.inTube) r.tubeOn = false
+        if (!r.inTube) {   // out of the mouth: flying from where it was, on the floor, a wall or the roof
+            r.tubeOn = false; r.exitRoll = r.tubeTh
+            r.groundPrev = World.surface(b.x, b.z, false, r.y); r.vy = r.vy.coerceIn(-8.0, 8.0); r.air = 0.05
+        }
         return 0.0
     }
     // continuous check: a step that ends in the open but went through rock is taken back (pushOut sees only where it ends)

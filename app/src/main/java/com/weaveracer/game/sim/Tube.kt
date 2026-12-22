@@ -72,14 +72,6 @@ object Tube {
         val v = r.tubeV
         val u = u0 + dir * v * cos(r.tubeAl) * sub
         var th = r.tubeTh + v * sin(r.tubeAl) * sub / TUBE_RIDE
-        // the way out: settled to the floor over the last stretch (the nose comes back too)
-        val exitD = if (dir > 0) k.tubeLen - u else u
-        if (exitD < SETTLE) {
-            val w = (1.0 - exitD / SETTLE).coerceIn(0.0, 1.0)
-            val t0 = wrap(th)
-            th = t0 - t0 * min(1.0, (1.5 + 9.0 * w) * w * sub * 6.0)
-            r.tubeAl -= r.tubeAl * min(1.0, 4.0 * w * sub)
-        }
         th = wrap(th)
         r.tubeTh = th; r.tubeU = u
         val c = centre(k, u, th, dir)

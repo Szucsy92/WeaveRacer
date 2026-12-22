@@ -1009,7 +1009,9 @@ class GameEngine(
         // and under the crowns: the height is capped by the underside of every crown it is under (blended in over CROWN_FADE m, so nothing jumps;
         // coming down is at once, going up eases), and never below the ground.
         val view = settings.cameraView
-        c.upX = 0.0; c.upY = 1.0; c.upZ = 0.0
+        r.exitRoll *= kotlin.math.exp(-1.8 * raw)
+        val side = -kotlin.math.sin(r.exitRoll)
+        c.upX = kotlin.math.cos(s.heading) * side; c.upY = kotlin.math.cos(r.exitRoll); c.upZ = -kotlin.math.sin(s.heading) * side
         val held = r.tubeLake
         val pipe = if (r.tubeOn && held != null) held to r.tubeU else null
         if (pipe != null) { tubeCamera(c, s, r, pipe.first, r.tubeU, raw, hum, lean); return }

@@ -127,7 +127,25 @@ float gh(float x, float z) {
     float u = length(vec2(x, z) - k.xy) / k.z;
     if (u >= 1.0) continue;
     float t = clamp((1.0 - u) / ${LAKE_BANK}, 0.0, 1.0);
-    g -= (g - (k.w - uLakeShape.x)) * t * t * (3.0 - 2.0 * t);
+    float bowl = t * t * (3.0 - 2.0 * t);
+    float dunes = uLakeShape.y > 0.0 ? 5.0 * sin(x * .07) * sin(z * .09) + 1.8 * sin(x * .21 + z * .13) : 0.0;
+    g -= (g - (k.w - uLakeShape.x)) * bowl - dunes * bowl;
+  }
+  for (int i = 0; i < 4; i++) {
+    vec4 k = uLake[i];
+    vec4 d = uTube[i];
+    if (k.z <= 0.0 || d.z < 0.5 || uLakeShape.y <= 0.0) continue;
+    vec2 q = vec2(x, z) - k.xy;
+    float tu = q.x * d.x + q.y * d.y;
+    float h = 0.75 * k.z;
+    float a = 3.14159265 * tu / h;
+    float l = abs(q.x * d.y - q.y * d.x - (abs(tu) < h ? uLakeShape.y * sin(a) * (1.0 + cos(a)) / 1.3 : 0.0));
+    if (abs(tu) > d.w || l >= ${TUBE_R} + 14.0) continue;
+    float t = clamp((1.0 - abs(tu) / k.z) / ${LAKE_BANK}, 0.0, 1.0);
+    float ay = k.w - uLakeShape.x * t * t * (3.0 - 2.0 * t) + ${TUBE_AXIS};
+    float gr = uLakeShape.x * 6.0 * t * (1.0 - t) / (${LAKE_BANK} * k.z);
+    float fl = ay - ${TUBE_R} * sqrt(1.0 + gr * gr) - 1.2;
+    if (g > fl) g = mix(g, fl, 1.0 - smoothstep(${TUBE_R} + 1.0, ${TUBE_R} + 14.0, l));
   }
   return g;
 }
@@ -450,7 +468,7 @@ void main() {
     float cover = 1.0 - smoothstep(uTreeFade.x, uTreeFade.y, dist);
     if (cover < 1.0 && cover <= fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;
   }
-  if (uPipeCut > 0.5 || uMode == 3) { for (int i = 0; i < 4; i++) if (inPipe(vW, uWater[i], uWaterDir[i], 0.0)) discard; }   // (2.2.0) no water inside a tube
+  if (uPipeCut > 0.5) { for (int i = 0; i < 4; i++) if (inPipe(vW, uWater[i], uWaterDir[i], 0.0)) discard; }   // (2.2.0) no water inside a tube
   if (uMode == 1) { o = vec4(finish(uColor, depth), texture(uTex, vUv).a * uAlpha); return; }
   if (uClip.x > 0.0 && vW.y < uClip.y) discard;
   if (uMode == 2) { o = vec4(finish(uColor, depth), uAlpha); return; }

@@ -53,8 +53,8 @@ const val TUBE_ROOM = 6.4
 const val TUBE_END = 14.0   // how far past its mouths the pad holds the pod to the pipe's line
 const val TUBE_AXIS = 15.0
 const val FUNNEL_LEN = 100.0
-const val FUNNEL_HALF = 10.0
-const val FUNNEL_FLARE = 0.35
+const val FUNNEL_HALF = 14.0
+const val FUNNEL_FLARE = 0.3
 const val TUBE_RIDE = 12.2
 /** A ridge's hill (1.5.0): the length of its tunnel, the half width of its foot, its height, the cutting leading to each portal; the tunnel's half width and height (m). */
 const val RIDGE_LEN = 64.0
@@ -330,12 +330,23 @@ object World {
         }
     }
 
+    /** The bed is dug out under the pipe, so the ground never comes into it. Also in GLSL. */
+    fun trough(k: Lake, x: Double, z: Double, g: Double): Double {
+        if (!k.tube || !courseMode) return g
+        val (u, l) = tubeLocal(k, x, z)
+        if (u < 0.0 || u > k.tubeLen || abs(l) >= TUBE_R + 14.0) return g
+        val floor = tubeAxisY(k, u) - TUBE_R * kotlin.math.hypot(1.0, tubeGrade(k, u)) - 1.2
+        if (g <= floor) return g
+        return g + (floor - g) * (1 - smoothUnit((abs(l) - TUBE_R - 1.0) / 13.0))
+    }
+
     fun lakeBasin(k: Lake, x: Double, z: Double, g: Double): Double {
         val u = hypot(x - k.x, z - k.z) / k.r
         if (u >= 1) return g
         val t = ((1 - u) / LAKE_BANK).coerceIn(0.0, 1.0)
         val bowl = t * t * (3 - 2 * t)
-        return g - (g - (k.level - lakeDepth)) * bowl
+        val dunes = if (courseMode) 5.0 * kotlin.math.sin(x * .07) * kotlin.math.sin(z * .09) + 1.8 * kotlin.math.sin(x * .21 + z * .13) else 0.0
+        return g - (g - (k.level - lakeDepth)) * bowl + dunes * bowl
     }
 
     /** The ground's height at (x, z): the runner's bumps, the hills, and the ramps and lake of its cell. */
@@ -348,7 +359,7 @@ object World {
             for (p in cr.reliefs) g += p.rise(x, z)
             cr.polar?.let { g += PolarGround.rise(it, cr.polarRelief, x, z) }
         }
-        for (k in c.lakes) g = lakeBasin(k, x, z, flattenTube(k, x, z, g))
+        for (k in c.lakes) g = trough(k, x, z, lakeBasin(k, x, z, flattenTube(k, x, z, g)))
         return g
     }
 
