@@ -221,16 +221,19 @@ object WorldGeo {
         val c = RaceTrack.indexAt(a.s)
         val dx = RaceTrack.dxs[c]; val dz = RaceTrack.dzs[c]
         fun ground(l: Double) = groundHeight(RaceTrack.xs[c] - dz * l, RaceTrack.zs[c] + dx * l)
-        val left = ground(-a.w); val right = ground(a.w)
+        // every point of the sweep stands on the ground under its own foot (its place along the way too), and the feet run 5 m into the rock of the
+        // hill: on sloping or lower ground the arch is never left hanging on its one middle height
+        fun groundAt(al: Double, l: Double) = groundHeight(RaceTrack.xs[c] + dx * al - dz * l, RaceTrack.zs[c] + dz * al + dx * l)
         val ids = Array(n + 1) { i ->
-            val t = -0.12 + (PI + 0.24) * i / n
+            val t = -0.3 + (PI + 0.6) * i / n
             IntArray(m) { j ->
                 val f = 2 * PI * j / m
                 val rough = 1.0 + 0.2 * sin(5 * t + a.seed) * sin(3 * f + a.seed) + 0.12 * sin(11 * t + 2 * f)
                 val out = a.r * rough * cos(f)
                 val along = a.d * sign(sin(f)) * abs(sin(f)).pow(0.4) * (1.0 + 0.08 * sin(7 * t + a.seed))
                 val l = (a.w + out) * cos(t)
-                val y = left + (right - left) * (1 - cos(t)) / 2 + (a.h + out) * sin(t)
+                val gl = groundAt(along, -a.w); val gr = groundAt(along, a.w)
+                val y = gl + (gr - gl) * (1 - cos(t).coerceIn(-1.0, 1.0)) / 2 + (a.h + out) * sin(t)
                 b.v(RaceTrack.xs[c] + dx * along - dz * l, y, RaceTrack.zs[c] + dz * along + dx * l,
                     -dz * cos(t) * cos(f) + dx * sin(f), sin(t) * cos(f), dx * cos(t) * cos(f) + dz * sin(f))
             }
