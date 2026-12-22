@@ -200,7 +200,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     // The Race mode (0.1.0): the course's patches on the ground (start line, boost pads: alpha-blended, lying flat) and its lights and the
     // pod's engines (additive, fogged so the far edge lights sink into the mist).
     private val bRaceFlat = Sprites(160, { forestLightTex }, false, false, true)
-    private val bRace = Sprites(1100, { forestLightTex }, true, true)
+    private val bRace = Sprites(1400, { forestLightTex }, true, true)
     private val spriteBatches = arrayOf(bSnowGlow, bRaceFlat, bMist, bPollenCore, bForestLights, bPollenGlow, bRace, bOrbHalo, bHoleGlow, bWarpSpores)
     // The key-light shadow map is re-rendered every SHADOW_EVERY-th frame (the light is fixed and the map snaps to whole texels, so a
     // one-frame-old map is still exactly consistent with itself); the first frame after it (re)appears is always rendered.
@@ -242,6 +242,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
     private val worldMeshes = HashMap<Any, Mesh>()
     private var diskMesh: Mesh? = null
     private var ringMesh: Mesh? = null
+    private var mouthRing: Mesh? = null
     private val identity = FloatArray(16).also { Matrix.setIdentityM(it, 0) }
     private val rampU = FloatArray(64); private val lakeU = FloatArray(16); private val tubeU = FloatArray(16); private val chA = FloatArray(12); private val chB = FloatArray(12)
     private val relA = FloatArray(ReliefPiece.MAX * 4); private val relB = FloatArray(ReliefPiece.MAX * 4); private var relEpoch = -1
@@ -294,7 +295,7 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         portal.release(); skyProg = -1; emptyVao = 0
-        worldMeshes.clear(); diskMesh = null; ringMesh = null; featX = 1e9   // (a new GL context: the old buffers are gone with the old one)
+        worldMeshes.clear(); diskMesh = null; ringMesh = null; mouthRing = null; featX = 1e9   // (a new GL context: the old buffers are gone with the old one)
         GlUtil.binaryDir = java.io.File(context.cacheDir, "programs")   // linked programs kept: no shader-compile hitch from the second start on (4.0.9)
         // (sources change with every update, so old programs pile up: past 300 files the folder is emptied and refilled)
         GlUtil.binaryDir?.listFiles()?.let { if (it.size > 300) it.forEach { f -> f.delete() } }
@@ -2046,6 +2047,14 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
             parent[3] = 0f; parent[7] = 0f; parent[11] = 0f; parent[15] = 1f
             uploadOne(ring, parent)
         }
+        val blue = mouthRing ?: Mesh(Geo.torus(1f, .028f, 10, 96), 1).also { mouthRing = it }
+        material(litProg, Palette.raceLeft, mode = 2)
+        for (k in lakes) if (k.tube) for (u in doubleArrayOf(0.0, k.tubeLen)) {
+            val (c, way, rt, up) = World.tubeFrame(k, u); val sc = TUBE_R + .25
+            for (i in 0..2) { parent[i] = (rt[i] * sc).toFloat(); parent[4 + i] = (up[i] * sc).toFloat(); parent[8 + i] = (way[i] * sc * .5).toFloat(); parent[12 + i] = c[i].toFloat() }
+            parent[3] = 0f; parent[7] = 0f; parent[11] = 0f; parent[15] = 1f
+            uploadOne(blue, parent)
+        }
         GL.glUniform4f(loc(litProg, "uOrbClear"), 0f, 0f, 0f, 0f)
         GL.glEnable(GL.GL_BLEND); GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA); GL.glDepthMask(false)
         GL.glDisable(GL.GL_CULL_FACE)   // (2.2.0: the glass is seen from inside too)
@@ -2196,6 +2205,15 @@ class GameRenderer(private val context: Context, private val engine: GameEngine)
                 val c = if (side < 0) Palette.raceLeft else Palette.raceRight
                 bRace.add(px, py, pz, 3.8, 3.0, c, RACE_GLOW_ALPHA * wave, py - g)
                 bRace.add(px, py, pz, 1.6, 1.0, c, RACE_GLOW_ALPHA * .7 * wave, py - g)
+            }
+        }
+        if (course) for (lake in World.lakesNear(s.x, s.z, 170.0, 2)) if (lake.tube) for (u in doubleArrayOf(0.0, lake.tubeLen)) {
+            val (c, _, rt, up) = World.tubeFrame(lake, u)
+            for (j in 0 until 64) {   // the blue ring's glow
+                val a = j * PI / 32; val l = cos(a) * (com.weaveracer.game.sim.TUBE_R + .25); val h = sin(a) * (com.weaveracer.game.sim.TUBE_R + .25)
+                val y = c[1] + up[1] * h
+                val g = groundHeight(c[0] + rt[0] * l, c[2] + rt[2] * l)
+                if (y > g) bRace.add(c[0] + rt[0] * l, y, c[2] + rt[2] * l, 2.2, 2.2, Palette.raceLeft, .5, y - g)
             }
         }
         if (course) for (br in com.weaveracer.game.sim.Routes.all) {   // where the other ways go

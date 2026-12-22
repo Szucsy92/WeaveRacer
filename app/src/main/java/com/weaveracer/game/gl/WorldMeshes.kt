@@ -15,6 +15,7 @@
  */
 package com.weaveracer.game.gl
 
+import com.weaveracer.game.sim.CAVE_OUT
 import com.weaveracer.game.sim.FUNNEL_LEN
 import com.weaveracer.game.sim.FUNNEL_HALF
 import com.weaveracer.game.sim.FUNNEL_FLARE
@@ -242,24 +243,32 @@ object WorldGeo {
         val dir = if (end == 0) 1.0 else -1.0
         val mouth = if (end == 0) 0.0 else k.tubeLen
         fun at(u: Double, l: Double, y: Double, ny: Double = 1.0) = b.v(k.ax + k.dx * u + k.dz * l, y, k.az + k.dz * u - k.dx * l, k.dz * l * .05, ny, -k.dx * l * .05)
-        // the hill: a shell from the glass outwards, rounded along and across
-        val n = 32; val m = 12
+        // the cave: it starts CAVE_OUT in front of the mouth, flared, meets the glass at the mouth and hugs it on inwards
+        val n = 32; val m = 16
         val cy = World.tubeAxisY(k, mouth)
+        fun ring(out: Double, rad: (Double) -> Double, up: Double) = IntArray(n + 1) { i ->
+            val t = -0.2 + (PI + 0.4) * i / n
+            val rr = rad(t)
+            at(mouth - dir * out, rr * cos(t), cy + rr * sin(t), up * sin(t))
+        }
+        fun join(p: IntArray, q: IntArray) { for (i in 0 until n) b.quad(p[i], q[i], q[i + 1], p[i + 1]) }
+        // inside: from the front to the mouth
+        val inner = Array(9) { j ->
+            val out = CAVE_OUT * (1 - j / 8.0)
+            val flare = (out / CAVE_OUT).pow(2)
+            ring(out, { t -> TUBE_R + 0.4 + 4.0 * flare + 0.35 * flare * sin(9 * t + j) }, -1.0)
+        }
+        for (j in 0 until 8) { join(inner[j], inner[j + 1]); join(inner[j + 1], inner[j]) }
+        // outside: a rounded rock back over it all, down to the ground behind the mouth
         val outer = Array(m + 1) { j ->
             val q = j.toDouble() / m
-            val u = mouth + dir * (-3.0 + 30.0 * q)
-            val swell = sin(PI * (0.12 + 0.88 * q))
-            IntArray(n + 1) { i ->
-                val t = -0.2 + (PI + 0.4) * i / n
-                val rad = TUBE_R + 0.6 + swell * (11.0 + 2.0 * sin(5 * t + end) * sin(7 * q) + sin(13 * t + 9 * q))
-                at(u, rad * cos(t), cy + rad * sin(t), sin(t))
-            }
+            val out = CAVE_OUT - (CAVE_OUT + 18.0) * q
+            val flare = (out.coerceAtLeast(0.0) / CAVE_OUT).pow(2)
+            val swell = sin(PI * (0.14 + 0.86 * q))
+            ring(out, { t -> TUBE_R + 0.6 + 4.0 * flare + swell * (7.0 + 1.6 * sin(5 * t + end) * sin(7 * q) + 0.8 * sin(13 * t + 9 * q)) }, 1.0)
         }
-        val inner = IntArray(n + 1) { i -> val t = -0.2 + (PI + 0.4) * i / n; val rad = TUBE_R + 0.5; at(mouth - dir * 3.0, rad * cos(t), cy + rad * sin(t), 0.6) }
-        for (i in 0 until n) {
-            b.quad(inner[i], outer[0][i], outer[0][i + 1], inner[i + 1])   // the front face
-            for (j in 0 until m) b.quad(outer[j][i], outer[j + 1][i], outer[j + 1][i + 1], outer[j][i + 1])
-        }
+        join(inner[0], outer[0])   // the front lip
+        for (j in 0 until m) join(outer[j], outer[j + 1])
         // the banks: a hump across, falling to nothing at the far end
         for (side in intArrayOf(-1, 1)) {
             val rows = Array(33) { i ->
@@ -448,9 +457,8 @@ object WorldGeo {
     /** The places of the tube's rings (every 6 m): axis point and height. */
     fun tubeRings(k: Lake): List<DoubleArray> {
         val out = ArrayList<DoubleArray>()
-        var u = 1.0
+        var u = 12.0
         while (u < k.tubeLen - 6) { out += doubleArrayOf(u); u += 12.0 }
-        out += doubleArrayOf(k.tubeLen - 1.0)
         return out
     }
 

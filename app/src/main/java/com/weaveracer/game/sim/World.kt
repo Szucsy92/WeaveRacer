@@ -48,17 +48,18 @@ const val LAKE_BANK = 1.0
  * lane the course keeps in it. The pipe lies on the bed (its axis [TUBE_AXIS] over it: the radius and 0.6 m of play) on a flat pad at the
  * water's level, so on land it is a pipe on the ground, over the lake it follows the bowl down. The pod's centre rides [TUBE_RIDE] from the axis.
  */
-const val TUBE_R = 14.4
+const val TUBE_R = 11.52
 const val TUBE_ROOM = 6.4
 const val TUBE_END = 14.0   // how far past its mouths the pad holds the pod to the pipe's line
-const val TUBE_AXIS = 15.0
+const val TUBE_AXIS = 12.12
 const val MOUTH_ZONE = 12.0
 const val SHORE_JUMP = 3.5   // the lip round a course lake (m)
 const val SHORE_WIDE = 14.0  // its slope, to each side (m)
+const val CAVE_OUT = 24.0   // how far the cave reaches out in front of a mouth (m)
 const val FUNNEL_LEN = 100.0
-const val FUNNEL_HALF = 14.0
+const val FUNNEL_HALF = 12.0
 const val FUNNEL_FLARE = 0.3
-const val TUBE_RIDE = 12.2
+const val TUBE_RIDE = 9.5
 /** A ridge's hill (1.5.0): the length of its tunnel, the half width of its foot, its height, the cutting leading to each portal; the tunnel's half width and height (m). */
 const val RIDGE_LEN = 64.0
 const val RIDGE_HALF = 40.0
@@ -329,6 +330,8 @@ object World {
     fun sheltered(x: Double, y: Double, z: Double): Boolean = cellAt(x, z).lakes.any { k ->
         if (!k.tube) false else {
             val (u, l) = tubeLocal(k, x, z)
+            val out = if (u < 0.0) -u else u - k.tubeLen
+            (out in 0.0..CAVE_OUT && kotlin.math.hypot(l, y - tubeAxisY(k, u.coerceIn(0.0, k.tubeLen))) < TUBE_R + 3.0) ||
             u > 0.0 && u < k.tubeLen && axisDistance(k, x, y, z, u) < TUBE_R
         }
     }
