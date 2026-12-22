@@ -212,7 +212,7 @@ object Courses {
         CourseSpec("Canyon Run",
             corners = listOf(c(-774.0, -216.0, 162.0), c(-108.0, -486.0, 180.0), c(756.0, -306.0, 180.0), c(684.0, 288.0, 162.0), c(-36.0, 108.0, 180.0), c(-594.0, 414.0, 162.0)),
             startAfter = 0, startOff = 180.0,
-            pads = doubleArrayOf(297.0, 1044.0, 1593.0, 1872.0, 3222.0),   // (2.2.0: the one before the lake moved out of the tube, which is 252 m long now)
+            pads = doubleArrayOf(297.0, 1044.0, 1593.0, 3222.0),   // (2.2.0: the one before the lake moved out of the tube, which is 252 m long now)
             canyons = listOf(CanyonSpec(1, 441.0, 1.1, listOf(-25.0 to 1, 30.0 to -1))),
             ramps = listOf(RampSpec(198.0, lanes(-12.0, 12.0)), RampSpec(1494.0, lanes(-13.0, 0.0, 13.0)), RampSpec(3276.0, lanes(-12.0, 12.0)), RampSpec(3393.0, lanes(0.0))),
             lakes = listOf(LakeSpec(2142.0, 240.0)),   // (2.3.0: three times the 36 m, so the 3x longer tube lies in it from shore to shore: the straight there is 290 m)
@@ -223,14 +223,14 @@ object Courses {
     val count get() = specs.size
     fun name(i: Int) = specs[i].name
     /** The course numbered [i] (any number: it wraps round). */
+    const val FIRST = 3   // Canyon Run
     fun norm(i: Int): Int = ((i % count) + count) % count
 
-    /** The course of the next game: random, but never the one [avoid] (the one just played), so two games in a row differ. */
-    fun pickNext(avoid: Int, random: kotlin.random.Random = kotlin.random.Random): Int {
+    /** The course of the next game: in order, starting with Canyon Run. [avoid] is the one just played (-1: none yet). */
+    fun pickNext(avoid: Int): Int {
         if (count <= 1) return 0
-        if (avoid !in 0 until count) return random.nextInt(count)   // (none played yet: any at all)
-        val k = random.nextInt(count - 1)
-        return if (k >= avoid) k + 1 else k
+        if (avoid !in 0 until count) return FIRST
+        return (avoid + 1) % count
     }
 
     fun build(index: Int): Course = build(specs[index.coerceIn(0, specs.size - 1)])

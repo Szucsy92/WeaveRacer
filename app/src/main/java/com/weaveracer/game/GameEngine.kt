@@ -997,7 +997,7 @@ class GameEngine(
         val wet = if (!r.inTube && World.underwater(s.x, podY + 1.05, s.z) != null) 1.0 else 0.0   // (2.2.0: the tube is dry inside)
         underwaterK += (wet - underwaterK) * min(1.0, raw * 6.0)
         val k = (r.speed / raceTop(s.difficulty)).coerceIn(0.0, 1.4)
-        val hum = (sin(t * (19 + 14 * k)) * .006 + sin(t * (31 + 20 * k)) * .004) * (.3 + k)
+        val hum = (sin(t * (19 + 14 * k)) * .006 + sin(t * (31 + 20 * k)) * .004) * (.3 + k) * 0.5
         val bump = if (s.impact > 0) sin((1 - s.impact / IMPACT_DURATION) * PI) * s.impactSide else 0.0
         val running = s.phase == Phase.RUNNING
         val steering = steeringNow

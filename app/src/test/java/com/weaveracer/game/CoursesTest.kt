@@ -310,20 +310,12 @@ class CoursesTest {
         assertEquals(0, Courses.norm(8))
     }
 
-    @Test fun theNextCourseIsRandomAndNeverTheSameTwice() {
-        val seen = HashSet<Int>()
-        val rnd = kotlin.random.Random(7)
-        var last = 0
-        repeat(200) {
-            val k = Courses.pickNext(last, rnd)
-            assertTrue(k in 0 until Courses.count)
-            assertFalse("the same course twice: $k", k == last)
-            seen += k; last = k
+    @Test fun theCoursesComeInOrderFromCanyonRun() {
+        var last = -1
+        repeat(2 * Courses.count) { n ->
+            last = Courses.pickNext(last)
+            assertEquals((Courses.FIRST + n) % Courses.count, last)
         }
-        assertEquals(Courses.count, seen.size)
-        // none played yet: any at all
-        val first = HashSet<Int>(); repeat(200) { first += Courses.pickNext(-1, rnd) }
-        assertEquals(Courses.count, first.size)
     }
 
     @Test fun selectingACourseRemakesTheTrackAndTheWorld() {

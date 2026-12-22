@@ -70,7 +70,8 @@ object Tube {
         val u0 = r.tubeU
         val dir = r.tubeDir
         val v = r.tubeV
-        val u = u0 + dir * v * cos(r.tubeAl) * sub
+        val stretch = hypot(hypot(1.0, World.tubeSlope(k, u0)), World.tubeGrade(k, u0))
+        val u = u0 + dir * v * cos(r.tubeAl) * sub / stretch
         var th = r.tubeTh + v * sin(r.tubeAl) * sub / TUBE_RIDE
         th = wrap(th)
         r.tubeTh = th; r.tubeU = u
